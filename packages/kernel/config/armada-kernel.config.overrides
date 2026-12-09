@@ -224,6 +224,7 @@ CONFIG_LRU_GEN_ENABLED=y                     # bare LRU_GEN only builds MGLRU, t
 CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y        # not defconfig's ALWAYS, which bloats FEX RAM
 CONFIG_PSI=y                                 # Waydroid lmkd memory-pressure monitoring
 CONFIG_PSI_DEFAULT_DISABLED=y                # opt in with psi=1
+CONFIG_CPU_IDLE_GOV_TEO=y                    # timer-oriented cpuidle avoids PSCI deep-sleep stalls
 
 # ============== bootc / ostree / systemd ==============
 CONFIG_EROFS_FS=m
