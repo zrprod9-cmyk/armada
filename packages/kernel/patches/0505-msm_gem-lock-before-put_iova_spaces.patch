@@ -1,5 +1,5 @@
 diff --git a/drivers/gpu/drm/msm/msm_gem.c b/drivers/gpu/drm/msm/msm_gem.c
-index b27abaa13..982c96366 100644
+index efd3d3c..360e157 100755
 --- a/drivers/gpu/drm/msm/msm_gem.c
 +++ b/drivers/gpu/drm/msm/msm_gem.c
 @@ -53,25 +53,29 @@ static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
@@ -146,13 +146,13 @@ index b27abaa13..982c96366 100644
  	drm_exec_fini(&exec);     /* drop locks */
  #endif
  }
-@@ -411,26 +502,109 @@ static void
+@@ -411,26 +502,104 @@ static void
  put_iova_spaces(struct drm_gem_object *obj, struct drm_gpuvm *vm,
  		bool close, const char *reason)
  {
 -	struct drm_gpuvm_bo *vm_bo, *tmp;
-+	struct drm_gpuvm_bo *vm_bo, **vm_bos = NULL;
-+	struct drm_gpuva *vma, **vas;
++	struct drm_gpuvm_bo *vm_bo, *inline_bos[4], **vm_bos;
++	struct drm_gpuva *vma, *inline_vas[4], **vas;
 +	unsigned int i, n, match, j, nv;
  
  	msm_gem_assert_locked(obj);
@@ -187,12 +187,9 @@ index b27abaa13..982c96366 100644
  
 -		if (vm && vm_bo->vm != vm)
 -			continue;
-+		vas = kmalloc_array(nv, sizeof(*vas), GFP_KERNEL);
-+		if (!vas) {
-+			WARN(1, "msm: put_iova_spaces vma OOM (nv=%u)\n", nv);
-+			drm_gpuvm_bo_put(vm_bo);
-+			return;
-+		}
++		vas = nv <= ARRAY_SIZE(inline_vas) ?
++			inline_vas :
++			kmalloc_array(nv, sizeof(*vas), GFP_NOFS | __GFP_NOFAIL);
  
 -		drm_gpuvm_bo_get(vm_bo);
 +		j = 0;
@@ -206,8 +203,9 @@ index b27abaa13..982c96366 100644
  			if (close)
 -				msm_gem_vma_close(vma);
 +				msm_gem_vma_close(vas[j]);
- 		}
-+		kfree(vas);
++		}
++		if (vas != inline_vas)
++			kfree(vas);
 +		drm_gpuvm_bo_put(vm_bo);
 +		return;
 +	}
@@ -217,12 +215,10 @@ index b27abaa13..982c96366 100644
 +		match++;
 +	if (!match)
 +		return;
- 
-+	vm_bos = kmalloc_array(match, sizeof(*vm_bos), GFP_KERNEL);
-+	if (!vm_bos) {
-+		WARN(1, "msm: put_iova_spaces OOM (match=%u)\n", match);
-+		return;
-+	}
++
++	vm_bos = match <= ARRAY_SIZE(inline_bos) ?
++		inline_bos :
++		kmalloc_array(match, sizeof(*vm_bos), GFP_NOFS | __GFP_NOFAIL);
 +
 +	n = 0;
 +	drm_gem_for_each_gpuvm_bo(vm_bo, obj)
@@ -238,14 +234,11 @@ index b27abaa13..982c96366 100644
 +		if (!nv) {
 +			drm_gpuvm_bo_put(vm_bo);
 +			continue;
-+		}
-+
-+		vas = kmalloc_array(nv, sizeof(*vas), GFP_KERNEL);
-+		if (!vas) {
-+			WARN(1, "msm: put_iova_spaces vma snapshot OOM (nv=%u)\n", nv);
-+			drm_gpuvm_bo_put(vm_bo);
-+			continue;
-+		}
+ 		}
+ 
++		vas = nv <= ARRAY_SIZE(inline_vas) ?
++			inline_vas :
++			kmalloc_array(nv, sizeof(*vas), GFP_NOFS | __GFP_NOFAIL);
 +
 +		j = 0;
 +		drm_gpuvm_bo_for_each_va(vma, vm_bo)
@@ -257,15 +250,17 @@ index b27abaa13..982c96366 100644
 +			if (close)
 +				msm_gem_vma_close(vas[j]);
 +		}
-+		kfree(vas);
++		if (vas != inline_vas)
++			kfree(vas);
  		drm_gpuvm_bo_put(vm_bo);
  	}
 +
-+	kfree(vm_bos);
++	if (vm_bos != inline_bos)
++		kfree(vm_bos);
  }
  
  static struct drm_gpuva *get_vma_locked(struct drm_gem_object *obj,
-@@ -556,8 +730,10 @@ int msm_gem_get_and_pin_iova_range(struct drm_gem_object *obj,
+@@ -559,8 +728,10 @@ int msm_gem_get_and_pin_iova_range(struct drm_gem_object *obj,
  	struct drm_exec exec;
  	int ret;
  
@@ -278,7 +273,7 @@ index b27abaa13..982c96366 100644
  	drm_exec_fini(&exec);     /* drop locks */
  
  	return ret;
-@@ -579,14 +755,16 @@ int msm_gem_get_iova(struct drm_gem_object *obj, struct drm_gpuvm *vm,
+@@ -582,14 +753,16 @@ int msm_gem_get_iova(struct drm_gem_object *obj, struct drm_gpuvm *vm,
  {
  	struct drm_gpuva *vma;
  	struct drm_exec exec;
@@ -302,7 +297,7 @@ index b27abaa13..982c96366 100644
  	}
  	drm_exec_fini(&exec);     /* drop locks */
  
-@@ -620,17 +798,20 @@ int msm_gem_set_iova(struct drm_gem_object *obj,
+@@ -623,17 +796,20 @@ int msm_gem_set_iova(struct drm_gem_object *obj,
  	struct drm_exec exec;
  	int ret = 0;
  
@@ -334,7 +329,7 @@ index b27abaa13..982c96366 100644
  		}
  	}
  	drm_exec_fini(&exec);     /* drop locks */
-@@ -658,14 +839,18 @@ void msm_gem_unpin_iova(struct drm_gem_object *obj, struct drm_gpuvm *vm)
+@@ -661,14 +837,18 @@ void msm_gem_unpin_iova(struct drm_gem_object *obj, struct drm_gpuvm *vm)
  {
  	struct drm_gpuva *vma;
  	struct drm_exec exec;
@@ -360,7 +355,7 @@ index b27abaa13..982c96366 100644
  }
  
 diff --git a/drivers/gpu/drm/msm/msm_gem_prime.c b/drivers/gpu/drm/msm/msm_gem_prime.c
-index 036d34c67..12ae6ef16 100644
+index 036d34c..12ae6ef 100755
 --- a/drivers/gpu/drm/msm/msm_gem_prime.c
 +++ b/drivers/gpu/drm/msm/msm_gem_prime.c
 @@ -5,6 +5,7 @@
