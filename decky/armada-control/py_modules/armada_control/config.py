@@ -33,6 +33,12 @@ from .tweaks import (
 )
 
 
+def _bottom_screen_supported(env):
+    return bool(
+        env.get("ARMADA_SECONDARY_CONNECTOR") and env.get("ARMADA_SECONDARY_TOUCHSCREEN")
+    )
+
+
 def build_initial_config(env=None, include_games=False):
     env = device_env() if env is None else env
     return {
@@ -47,6 +53,7 @@ def build_initial_config(env=None, include_games=False):
         "rgbSupported": rgb_supported(),
         "hdrSupported": hdr_supported(env),
         "autoHdrSupported": auto_hdr_supported(env),
+        "bottomScreenSupported": _bottom_screen_supported(env),
         "protonDefaults": [
             default.strip()
             for default in env.get("ARMADA_PROTON_DEFAULTS", "").split(":")
@@ -95,9 +102,7 @@ def build_experimental_config(env=None):
     env = device_env() if env is None else env
     secondary = bottom_screen_status()
     return {
-        "bottomScreenSupported": bool(
-            env.get("ARMADA_SECONDARY_CONNECTOR") and env.get("ARMADA_SECONDARY_TOUCHSCREEN")
-        ),
+        "bottomScreenSupported": _bottom_screen_supported(env),
         "bottomScreenEnabled": bottom_screen_enabled(),
         "bottomScreenBrightnessSupported": secondary["supported"],
         "bottomScreenActive": secondary["active"],

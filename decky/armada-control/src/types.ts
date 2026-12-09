@@ -186,6 +186,7 @@ export interface InitialConfig {
   rgbSupported: boolean;
   hdrSupported: boolean;
   autoHdrSupported: boolean;
+  bottomScreenSupported?: boolean;
   protonDefaults: string[];
   game?: GameRef | null;
   selectedGame?: GameRef | null;

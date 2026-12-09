@@ -78,6 +78,25 @@ assert ("disable", "--now", control.BOTTOM_SCREEN_SERVICE) in systemctl_calls
 assert bottom_starts == [True]
 
 control.device_env = lambda: {}
+run_calls = []
+orig_run = control.subprocess.run
+orig_gamescope = control.gamescope_running
+try:
+    control.subprocess.run = lambda *args, **kwargs: run_calls.append(args)
+    control.gamescope_running = lambda: True
+    assert control.action_set_companion_locked({"locked": False}) == {"locked": False}
+    control.device_env = lambda: {
+        "ARMADA_SECONDARY_CONNECTOR": "DSI-1",
+        "ARMADA_SECONDARY_TOUCHSCREEN": "bottom_touchscreen",
+    }
+    control.gamescope_running = lambda: False
+    assert control.action_set_companion_locked({"locked": True}) == {"locked": True}
+    assert run_calls == []
+finally:
+    control.subprocess.run = orig_run
+    control.gamescope_running = orig_gamescope
+    control.device_env = lambda: {}
+
 try:
     control.action_set_bottom_screen_enabled({"enabled": True})
 except RuntimeError:

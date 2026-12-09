@@ -21,8 +21,8 @@ import { runGameSettingsMutation } from "./lib/gameSettingsQueue";
 
 export default definePlugin(() => {
   let unregisterDownloadWatcher = () => {};
+  let unregisterLockWatcher = () => {};
   const unregisterProfileLocalization = registerSteamProfileLocalization();
-  const unregisterLockWatcher = registerLockWatcher();
   const unregisterLowPowerDownloadEntry = registerLowPowerDownloadEntry();
   const unregisterGameSettingsShortcut = registerGameSettingsShortcut();
   const persistHandledGames = () => {
@@ -57,6 +57,9 @@ export default definePlugin(() => {
       const initialPolicyRevision = getCompatPolicyRevision();
       const persist = handled.loaded ? persistHandledGames : () => {};
       unregisterDownloadWatcher = registerDownloadWatcher(persist);
+      if (config.bottomScreenSupported) {
+        unregisterLockWatcher = registerLockWatcher();
+      }
       window.setTimeout(() => {
         void (async () => {
           if (cancelled) return;
