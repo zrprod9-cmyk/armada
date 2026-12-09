@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Armada <dev@armada>
+Date: Wed, 9 Dec 2026 22:05:06 +0000
+Subject: [PATCH] Makefile.in: Disable GPUVis profiler and Wine flag leakage in
+ FEX
+
+---
+ Makefile.in          | 5 ++++-
+ make/rules-common.mk | 6 +++---
+ 2 files changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/Makefile.in b/Makefile.in
+index 3652558..f3981da 100755
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -1042,8 +1042,11 @@ $(OBJ)/.vkd3d-proton-post-source:
+ ##
+ 
+ ifneq ($(findstring aarch64,$(unix_ARCHS)),)
++FEX_CFLAGS = -O3 -fstrict-aliasing -fno-wrapv -fomit-frame-pointer
++FEX_UNIXLIB_CFLAGS = -O3 -fstrict-aliasing -fno-wrapv -fomit-frame-pointer
++
+ FEX_COMMON_CMAKE_ARGS = \
+-  -DENABLE_FEXCORE_PROFILER=True -DENABLE_LTO=False \
++  -DENABLE_FEXCORE_PROFILER=False -DENABLE_LTO=False \
+   -DBUILD_TESTING=False -DTUNE_CPU=none -DRANGES_NATIVE=OFF \
+   -DBUILD_STEAM_SUPPORT=True \
+   -DOVERRIDE_VERSION=$$(cat $(FEX_SRC)/.git_describe) \
+diff --git a/make/rules-common.mk b/make/rules-common.mk
+index 0e3f44c..f197810 100755
+--- a/make/rules-common.mk
++++ b/make/rules-common.mk
+@@ -131,9 +131,9 @@ $(2)_$(3)_ENV = \
+     PKG_CONFIG_PATH="$$(call list-join,:,$$(foreach d,$$($(2)_$(3)_DEPS),$$($$(d)_$(3)_LIBDIR)/$$($(3)-$(4)_LIBDIR)/pkgconfig))" \
+     PKG_CONFIG_LIBDIR="/usr/lib/$$($(3)-$(4)_LIBDIR)/pkgconfig:/usr/share/pkgconfig" \
+     CMAKE_PREFIX_PATH="$$(call list-join,:,$$(foreach d,$$($(2)_$(3)_DEPS),$$($$(d)_$(3)_DST)))" \
+-    CFLAGS="$$($(2)_$(3)_INCFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$(CFLAGS)" \
+-    CPPFLAGS="$$($(2)_$(3)_INCFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$(CFLAGS)" \
+-    CXXFLAGS="$$($(2)_$(3)_INCFLAGS) -std=c++17 $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$(CFLAGS)" \
++    CFLAGS="$$($(2)_$(3)_INCFLAGS) $$(CFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS)" \
++    CPPFLAGS="$$($(2)_$(3)_INCFLAGS) $$(CFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS)" \
++    CXXFLAGS="$$($(2)_$(3)_INCFLAGS) -std=c++17 $$(CFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS)" \
+     LDFLAGS="$$($(2)_$(3)-$(4)_LIBFLAGS) $$($(2)_$(3)_LIBFLAGS) $$($(2)_LDFLAGS) $$($(3)_LDFLAGS) $$(LDFLAGS)" \
+     SOURCE_DATE_EPOCH="$$($(2)_$(3)_SOURCE_DATE_EPOCH)" \
+ 
+-- 
+2.56.1
+
