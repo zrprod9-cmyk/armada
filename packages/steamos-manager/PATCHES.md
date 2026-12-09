@@ -26,3 +26,6 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
   source: armada
 - `patches/0008-user-Keep-running-when-the-screen-reader-can-t-start.patch`
   source: armada
+- `patches/0009-remote-Keep-load-task-alive-and-clean-up-on-relo.patch`
+  source: armada
+  notes: `load_task_impl` previously terminated permanently via `?` on any `InterfaceNotFound` or DBus error during `unload`/`load`, held `RemoteInterface1` across `object_server.at()`/`remove()` calls causing an AB-BA lock-order inversion deadlock with `zbus::ObjectServer::root` when multiple interfaces reloaded together, leaked active `signal_task` handles on reload/unload, and skipped guarding `unregister` when `owner.registered` was already false. Keep `load_task_impl` alive across errors, drop the `RemoteInterface1` lock before touching `ObjectServer`, abort old signal tasks cleanly, and treat `InterfaceNotFound` on unregister as a no-op.
