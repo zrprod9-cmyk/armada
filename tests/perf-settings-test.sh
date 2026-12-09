@@ -991,6 +991,29 @@ check("SM8550 balanced medium caps",
       cpu_caps("balanced") == {"policy0": 1420800, "policy3": 1804800, "policy7": 1785600})
 check("SM8550 performance caps are tops",
       cpu_caps("performance") == {"policy0": 1804800, "policy3": 2419200, "policy7": 2841600})
+boost_tree = os.path.join(WORK, "sys-boost")
+write_policies(os.path.join(boost_tree, "devices/system/cpu/cpufreq"),
+               (("policy0", "300000 1785600 2016000", "0 1 2"),
+                ("policy7", "844800 2476800 2956800", "7")))
+boost_cpufreq = powerd.Path(boost_tree, "devices/system/cpu/cpufreq")
+(boost_cpufreq / "boost").write_text("0\n")
+(boost_cpufreq / "policy7/scaling_boost_frequencies").write_text("3187200\n")
+(boost_cpufreq / "policy7/scaling_available_governors").write_text("conservative performance\n")
+(boost_cpufreq / "policy0/scaling_available_governors").write_text("conservative performance\n")
+use_tree(boost_tree)
+load_limits(env=sm8550_env)
+power.profile = "performance"
+power.apply_profile()
+check("performance enables cpufreq boost and unlocks 3187.2 MHz",
+      (boost_cpufreq / "boost").read_text().strip() == "1"
+      and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "3187200")
+power.profile = "balanced"
+power.apply_profile()
+check("balanced disables cpufreq boost and stays below boost peak",
+      (boost_cpufreq / "boost").read_text().strip() == "0"
+      and int((boost_cpufreq / "policy7/scaling_max_freq").read_text().strip()) < 3187200)
+use_tree(sys8550)
+load_limits(env=sm8550_env)
 load_limits("[profile.eco]\ncpu_underclock=none\n", env=sm8550_env)
 check("SM8550 eco none ignores cpu_max ratio",
       cpu_caps("eco") == {"policy0": 1804800, "policy3": 2419200, "policy7": 2841600})

@@ -663,15 +663,23 @@ class ArmadaPower:
             return []
         return ints_from_file(self.gpu / "available_frequencies")
 
-    def cpu_available_freqs(self, policy):
+    def cpu_boost_file(self):
+        if self.cpu_policies:
+            return self.cpu_policies[0].parent / "boost"
+        return Path("/sys/devices/system/cpu/cpufreq/boost")
+
+    def cpu_available_freqs(self, policy, include_boost=False):
         freqs = ints_from_file(policy / "scaling_available_frequencies")
-        if freqs:
-            return freqs
-        low = read_text(policy / "cpuinfo_min_freq")
-        high = read_text(policy / "cpuinfo_max_freq")
-        if low.isdigit() and high.isdigit():
-            return [int(low), int(high)]
-        return []
+        if not freqs:
+            low = read_text(policy / "cpuinfo_min_freq")
+            high = read_text(policy / "cpuinfo_max_freq")
+            if low.isdigit() and high.isdigit():
+                freqs = [int(low), int(high)]
+        if freqs and include_boost:
+            boost = ints_from_file(policy / "scaling_boost_frequencies")
+            if boost:
+                freqs = sorted(set(freqs) | set(boost))
+        return freqs
 
     def closest(self, freqs, target):
         return min(freqs, key=lambda freq: abs(freq - target)) if freqs else 0
@@ -787,8 +795,12 @@ class ArmadaPower:
     def apply_profile(self):
         self.sync_fan_settings()
         settings = self.profile_settings()
+        boost = settings["cpu_underclock"] == "none"
+        boost_file = self.cpu_boost_file()
+        if boost_file.exists():
+            write_text(boost_file, "1" if boost else "0")
         for policy in self.cpu_policies:
-            freqs = self.cpu_available_freqs(policy)
+            freqs = self.cpu_available_freqs(policy, include_boost=boost)
             if not freqs:
                 continue
             self.write_governor(policy, settings["cpu_governor"])
@@ -813,9 +825,10 @@ class ArmadaPower:
 
     def resolved_cpu_caps(self):
         settings = self.profile_settings()
+        boost = settings["cpu_underclock"] == "none"
         caps = {}
         for policy in self.cpu_policies:
-            freqs = self.cpu_available_freqs(policy)
+            freqs = self.cpu_available_freqs(policy, include_boost=boost)
             if not freqs:
                 continue
             policy_id = self.policy_id(policy)
