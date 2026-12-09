@@ -1,0 +1,21 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] pinctrl: qcom: sm8550-lpass-lpi: force runtime suspend across system sleep
+
+Mirror 0565 (SM8650) for SM8550: the LPI pin controller only has runtime
+PM ops, and it is a device-link supplier of the SoundWire controllers.
+When a SoundWire peripheral stays runtime-active for jack detection or an
+open codec path, force-suspending the controllers across system sleep
+still leaves their link references in place, so forcing runtime suspend on
+the LPI pin controller as well lets it release its LPASS clock/power votes
+during s2idle.
+---
+--- a/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm8550-lpass-lpi.c
+@@ -213,6 +213,7 @@ static const struct of_device_id lpi_pinctrl_of_match[] = {
+ MODULE_DEVICE_TABLE(of, lpi_pinctrl_of_match);
+ 
+ static const struct dev_pm_ops lpi_pinctrl_pm_ops = {
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
+ };
+ 

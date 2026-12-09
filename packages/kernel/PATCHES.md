@@ -1035,6 +1035,10 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
 - `patches/0565-pinctrl-qcom-sm8650-lpass-lpi-force-runtime-suspend-across-system-sleep.patch`
   source: armada
   upstream: local
+- `patches/0565a-pinctrl-qcom-sm8550-lpass-lpi-force-runtime-suspend-across-system-sleep.patch`
+  source: armada
+  upstream: local
+  notes: Mirrors `0565` for SM8550 (`pinctrl-sm8550-lpass-lpi.c`).
 
 - `patches/1021-wifi-ath12k-fix-single-pdev-frequency-ranges.patch`
   source: https://lore.kernel.org/r/20260715065218.41232-1-gsh20040816@gmail.com
