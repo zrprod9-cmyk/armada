@@ -76,7 +76,8 @@ for package in \
     powerdevil \
     protontricks \
     steamos-manager \
-    umtp-responder; do
+    umtp-responder \
+    wpa_supplicant; do
     case "$(rpm -q --qf '%{release}' "$package" 2>/dev/null)" in
         *armada*) ;;
         *) echo "ERROR: patched .armada package not installed: $package"; exit 1 ;;
