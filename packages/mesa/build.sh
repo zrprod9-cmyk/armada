@@ -69,6 +69,52 @@ done
 sed -i "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH}" "$SPEC"
 sed -i "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH}" "$SPEC"
 
+# Armada only runs on Qualcomm Adreno GPUs; keep Turnip and Lavapipe only so
+# Vulkan apps do not probe unused desktop/ARM ICDs and builds stay lean.
+grep -qE '^%global vulkan_drivers ' "$SPEC" \
+    || { echo 'ERROR: vulkan_drivers macro not found in mesa.spec'; exit 1; }
+sed -i 's/^%global vulkan_drivers .*/%global vulkan_drivers freedreno,swrast/' "$SPEC"
+grep -Fxq '%global vulkan_drivers freedreno,swrast' "$SPEC"
+
+# Dropping microsoft-experimental from vulkan_drivers stops building spirv2dxil
+# and libspirv_to_dxil, which %files dxil-devel expects when with_d3d12 is set.
+grep -qE '^%global with_d3d12[[:space:]]' "$SPEC" \
+    || { echo 'ERROR: with_d3d12 macro not found in mesa.spec'; exit 1; }
+sed -i '/^%global with_d3d12[[:space:]]/d' "$SPEC"
+! grep -qE '^%global with_d3d12[[:space:]]' "$SPEC"
+
+grep -Fxq '%files vulkan-drivers' "$SPEC" \
+    || { echo 'ERROR: %files vulkan-drivers section not found in mesa.spec'; exit 1; }
+awk '
+    /^%files vulkan-drivers$/ {
+        print
+        print "%if 0%{?with_nvk}"
+        print "%license LICENSE.dependencies"
+        print "%if 0%{?vendor_nvk_crates}"
+        print "%license cargo-vendor.txt"
+        print "%endif"
+        print "%endif"
+        print "%{_libdir}/libvulkan_lvp.so"
+        print "%{_datadir}/vulkan/icd.d/lvp_icd.*.json"
+        print "%{_datadir}/drirc.d/00-lavapipe-defaults.conf"
+        print "%{_libdir}/libVkLayer_MESA_device_select.so"
+        print "%{_datadir}/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json"
+        print "%{_libdir}/libvulkan_freedreno.so"
+        print "%{_datadir}/vulkan/icd.d/freedreno_icd.*.json"
+        print "%{_datadir}/drirc.d/00-turnip-defaults.conf"
+        print ""
+        skip = 1
+        next
+    }
+    skip && /^%(files|changelog)/ { skip = 0 }
+    !skip { print }
+' "$SPEC" > "${SPEC}.tmp"
+mv "${SPEC}.tmp" "$SPEC"
+grep -Fxq '%{_libdir}/libvulkan_freedreno.so' "$SPEC"
+grep -Fxq '%{_libdir}/libvulkan_lvp.so' "$SPEC"
+! grep -q 'libvulkan_radeon\.so' "$SPEC" \
+    || { echo 'ERROR: unused Vulkan ICD entries remained in mesa.spec'; exit 1; }
+
 # two-pass: %generate_buildrequires emits a nosrc; install its BRs then build for real
 dnf -y builddep "$SPEC"
 
