@@ -539,15 +539,22 @@ async function applyGamePolicy(appid: string, nonSteam = false): Promise<boolean
   }, "background");
 }
 
-async function applyGamePolicyWithRetries(appid: string, onHandledChange: () => void): Promise<void> {
+async function applyGamePolicyWithRetries(
+  appid: string,
+  onHandledChange: () => void,
+  isStopped: () => boolean = () => false,
+): Promise<boolean> {
   const before = handledAppids.size;
   for (let attempt = 0; attempt < 6; attempt++) {
+    if (isStopped()) return false;
     if (await applyGamePolicy(appid)) {
-      if (handledAppids.size !== before) onHandledChange();
-      return;
+      if (!isStopped() && handledAppids.size !== before) onHandledChange();
+      return true;
     }
+    if (isStopped()) return false;
     await delay(5000);
   }
+  return false;
 }
 
 // Steam reports an unresolvable tool as unset, so oldTool matches nothing; pinnedAppids carries those games.
@@ -699,30 +706,55 @@ export function registerDownloadWatcher(onHandledChange: () => void): () => void
   const downloads = window.SteamClient?.Downloads;
   if (!downloads?.RegisterForDownloadItems) return () => {};
   let timer: number | undefined;
+  let stopped = false;
   const pending = new Set<string>();
+  const inFlight = new Set<string>();
+  const processed = new Set<string>();
   const flush = () => {
     timer = undefined;
-    for (const appid of pending) {
-      applyGamePolicyWithRetries(appid, onHandledChange);
-    }
+    if (stopped) return;
+    const batch = [...pending];
     pending.clear();
+    for (const appid of batch) {
+      if (inFlight.has(appid) || processed.has(appid)) continue;
+      inFlight.add(appid);
+      void applyGamePolicyWithRetries(appid, onHandledChange, () => stopped)
+        .then((ok) => {
+          if (ok && !stopped) processed.add(appid);
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight.delete(appid);
+        });
+    }
   };
   // Each queue item is { remote_client_id, item_data: [{ appid, ... }] } - the
   // appids live in the item_data entries, not on the item itself.
   const handle = downloads.RegisterForDownloadItems((_paused: boolean, items: any[]) => {
-    if (!Array.isArray(items)) return;
+    if (stopped || !Array.isArray(items)) return;
+    const activeIds = new Set<string>();
     for (const item of items) {
       const entries = item?.item_data;
       if (!entries || typeof entries !== "object") continue;
       for (const entry of Object.values(entries) as any[]) {
         const appid = String(entry?.appid ?? "");
-        if (appid && appid !== "0" && isGameApp(appid)) pending.add(appid);
+        if (appid && appid !== "0" && isGameApp(appid)) activeIds.add(appid);
       }
     }
-    if (timer === undefined) timer = window.setTimeout(flush, 1500);
+    for (const appid of processed) {
+      if (!activeIds.has(appid)) processed.delete(appid);
+    }
+    for (const appid of activeIds) {
+      if (!inFlight.has(appid) && !processed.has(appid)) pending.add(appid);
+    }
+    if (pending.size && timer === undefined) timer = window.setTimeout(flush, 1500);
   });
   return () => {
+    stopped = true;
     if (timer !== undefined) window.clearTimeout(timer);
+    pending.clear();
+    inFlight.clear();
+    processed.clear();
     try {
       handle?.unregister?.();
     } catch (error) {

@@ -11,6 +11,15 @@ export interface BackendState<T> {
   refresh: () => Promise<void>;
 }
 
+function sameBackendValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 export function useBackendState<T>(read: BackendRead<T>, interval = 0, paused = false, host?: RefObject<HTMLElement | null>, active = true,
   { observeWindow = true, retain = true } = {}): BackendState<T> {
   const [state, updateState] = useState<{ read: BackendRead<T>; value: T | null }>(() => ({ read, value: null }));
@@ -31,19 +40,26 @@ export function useBackendState<T>(read: BackendRead<T>, interval = 0, paused = 
     revision.current += 1;
     currentValue.current = result;
     updateState({ read, value: result });
-    setFailure({ read, message: "", settled: true });
+    setFailure((current) => current.read === read && current.message === "" && current.settled ? current : { read, message: "", settled: true });
   }, [read]);
   const refresh = useCallback(async () => {
     if (settings.current.paused || !mounted.current || reader.current !== read) return;
     const request = ++revision.current;
     const isCurrent = () => mounted.current && !settings.current.paused && reader.current === read && request === revision.current;
-    setFailure((current) => ({ read, message: "", settled: settings.current.retain && current.read === read && current.settled }));
+    setFailure((current) => {
+      const nextSettled = settings.current.retain && current.read === read && current.settled;
+      return current.read === read && current.message === "" && current.settled === nextSettled
+        ? current
+        : { read, message: "", settled: nextSettled };
+    });
     try {
       const next = await read(isCurrent);
       if (isCurrent()) {
         currentValue.current = next;
-        updateState({ read, value: next });
-        setFailure({ read, message: "", settled: true });
+        updateState((current) => current.read === read && sameBackendValue(current.value, next)
+          ? current
+          : { read, value: next });
+        setFailure((current) => current.read === read && current.message === "" && current.settled ? current : { read, message: "", settled: true });
       }
     } catch (error) {
       if (isCurrent()) setFailure({ read, message: String(error), settled: true });

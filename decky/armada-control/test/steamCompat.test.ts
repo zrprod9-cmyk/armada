@@ -252,3 +252,31 @@ test("a newer Steam Proton selection wins before the previous write is observed"
   app.publish(1, "external-proton", 250);
   assert.equal((await app.api.resolveCompatState("1"))?.tool, "external-proton");
 });
+
+test("registerDownloadWatcher deduplicates active downloads and re-arms after leaving queue", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = setup();
+  app.game(1, stable, 0);
+  app.api.initializeHandledGames([]);
+  app.api.configureCompatPolicy(app.api.FOLLOW_STEAM_COMPAT, true, [], [experimental]);
+  let handledChanges = 0;
+  const unregister = app.api.registerDownloadWatcher(() => { handledChanges += 1; });
+
+  for (let i = 0; i < 6; i++) {
+    app.notifyDownloads(false, [{ item_data: [{ appid: 1 }] }]);
+    t.mock.timers.tick(1500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(app.launchWrites.length, 1);
+  assert.equal(handledChanges, 1);
+
+  // Removing from the download queue clears processed state so a reinstall runs once more.
+  app.notifyDownloads(false, []);
+  app.notifyDownloads(false, [{ item_data: [{ appid: 1 }] }]);
+  t.mock.timers.tick(1500);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(app.launchWrites.length, 2);
+
+  unregister();
+  assert.equal(app.isDownloadUnregistered(), true);
+});

@@ -1,4 +1,4 @@
-import { toaster } from "@decky/api";
+import { toaster, useQuickAccessVisible } from "@decky/api";
 import { PanelSection } from "@decky/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -29,6 +29,7 @@ import type { Config } from "./types";
 
 export function Content() {
   useLocale();
+  const visible = useQuickAccessVisible?.() ?? true;
   const [tab, setTab] = useState("Compatibility");
   const [gameBack, setGameBack] = useState<(() => void) | null>(null);
   const updateGameBack = useCallback((handler: (() => void) | null) => setGameBack(() => handler), []);
@@ -78,7 +79,7 @@ export function Content() {
     };
   }, [load]);
   useEffect(() => {
-    if (!config) return;
+    if (!config || !visible) return;
     const refreshRuntime = () => {
       const game = runningGame();
       const viewed = viewedGame();
@@ -90,9 +91,9 @@ export function Content() {
     const timer = window.setInterval(refreshRuntime, 2000);
     refreshRuntime();
     return () => window.clearInterval(timer);
-  }, [!!config]);
+  }, [!!config, visible]);
   const host = useRef<HTMLDivElement>(null);
-  const data = useTabData(config, setConfig, tab, host);
+  const data = useTabData(config, setConfig, tab, host, visible);
   const saveTweaksNow = useDebouncedSave({ config, snapshot: savedTweaksSnapshot, save: saveTweaks, setConfig, onError: (error) => {
     toaster.toast({ title: t("navigation.games"), body: t("gameSettings.updateError", { error: String(error) }) });
     return load();
@@ -113,7 +114,7 @@ export function Content() {
       {(current) => <Profiles config={current} setConfig={setConfig} state={data.fans} />}
     </ConfigSection>,
     Settings: <>
-      <Settings config={config} setConfig={setConfig} state={data.experimental} ssh={
+      <Settings config={config} setConfig={setConfig} active={visible && tab === "Settings"} state={data.experimental} ssh={
         <ConfigSection config={config} state={data.about} loaded={hasSshConfig} compact>
           {ssh => <SshSetting config={ssh} setConfig={setConfig} />}
         </ConfigSection>

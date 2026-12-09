@@ -35,11 +35,12 @@ export function SshSetting({ config, setConfig }: {
   return <ToggleRow label={t("settings.enableSsh")} value={config.sshEnabled} onChange={(enabled) => saveSshEnabled(config, setConfig, enabled)} />;
 }
 
-export function Settings({ config, setConfig, state, ssh }: {
+export function Settings({ config, setConfig, state, ssh, active = true }: {
   config: Config;
   state: ConfigSectionState;
   ssh: ReactNode;
   setConfig: Dispatch<SetStateAction<Config | null>>;
+  active?: boolean;
 }) {
   const [swipeGesturesSaving, setSwipeGesturesSaving] = useState(false);
   const updateBottomScreenBrightness = useDebouncedApply(
@@ -55,15 +56,15 @@ export function Settings({ config, setConfig, state, ssh }: {
   };
 
   useEffect(() => {
-    if (!config.bottomScreenBrightnessSupported) return;
+    if (!config.bottomScreenBrightnessSupported || !active) return;
     let cancelled = false;
     const refresh = async () => {
       try {
-        const active = await getBottomScreenActive();
+        const activeState = await getBottomScreenActive();
         if (!cancelled) {
           markConfigFieldChange(setConfig, "bottomScreenActive");
-          setConfig((current) => current && current.bottomScreenActive !== active
-            ? { ...current, bottomScreenActive: active } : current);
+          setConfig((current) => current && current.bottomScreenActive !== activeState
+            ? { ...current, bottomScreenActive: activeState } : current);
         }
       } catch (error) {
         if (!cancelled) setConfig((current) => current && current.bottomScreenActive
@@ -76,7 +77,7 @@ export function Settings({ config, setConfig, state, ssh }: {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [config.bottomScreenBrightnessSupported, setConfig]);
+  }, [config.bottomScreenBrightnessSupported, active, setConfig]);
 
   const setMtpEnabled = (enabled: boolean) => saveMtpEnabled(config, setConfig, enabled);
   const setSwipeGesturesEnabled = async (enabled: boolean) => {
