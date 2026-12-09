@@ -1072,6 +1072,11 @@ no equivalent submission was found, or a permanent URL to the upstream submissio
   source: https://github.com/RetroidPocket/linux/commit/ba970587a0e1203b6a0934b5b9174886b4c4d24c
   upstream: https://patchwork.freedesktop.org/patch/753014/
 
+- `patches/0625-drm-msm-gpu-devfreq-reduce-polling-interval-to-10ms.patch`
+  source: armada
+  upstream: local
+  notes: Lowers msm_devfreq_profile.polling_ms from 50 to 10ms, raises downdifferential from 10 to 15, and decouples the 50ms idle boost/hold window via MSM_DEVFREQ_BOOST_MS.
+
 - `dts/sm7750-retroidpocket-duo.dts`
   source: armada
   upstream: local

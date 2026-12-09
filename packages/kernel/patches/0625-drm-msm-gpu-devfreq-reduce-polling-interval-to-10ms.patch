@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Armada <dev@armada>
+Date: Wed, 9 Dec 2026 22:10:47 +0000
+Subject: [PATCH] drm/msm/gpu: reduce devfreq polling interval to 10ms
+
+---
+ drivers/gpu/drm/msm/msm_gpu_devfreq.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/msm_gpu_devfreq.c b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+index 2e1d5c3..fffab08 100755
+--- a/drivers/gpu/drm/msm/msm_gpu_devfreq.c
++++ b/drivers/gpu/drm/msm/msm_gpu_devfreq.c
+@@ -10,6 +10,7 @@
+ #include <linux/devfreq.h>
+ #include <linux/devfreq_cooling.h>
+ #include <linux/math64.h>
++#include <linux/minmax.h>
+ #include <linux/units.h>
+ 
+ /*
+@@ -119,9 +120,11 @@ static int msm_devfreq_get_cur_freq(struct device *dev, unsigned long *freq)
+ 	return 0;
+ }
+ 
++#define MSM_DEVFREQ_BOOST_MS 50
++
+ static struct devfreq_dev_profile msm_devfreq_profile = {
+ 	.timer = DEVFREQ_TIMER_DELAYED,
+-	.polling_ms = 50,
++	.polling_ms = 10,
+ 	.target = msm_devfreq_target,
+ 	.get_dev_status = msm_devfreq_get_dev_status,
+ 	.get_cur_freq = msm_devfreq_get_cur_freq,
+@@ -153,7 +156,7 @@ void msm_devfreq_init(struct msm_gpu *gpu)
+ 	 * at (for ex) 30fps at 50% utilization.
+ 	 */
+ 	priv->gpu_devfreq_config.upthreshold = 50;
+-	priv->gpu_devfreq_config.downdifferential = 10;
++	priv->gpu_devfreq_config.downdifferential = 15;
+ 
+ 	mutex_init(&df->lock);
+ 	df->suspended = true;
+@@ -287,7 +290,8 @@ void msm_devfreq_boost(struct msm_gpu *gpu, unsigned factor)
+ 	dev_pm_qos_update_request(&df->boost_freq, freq);
+ 
+ 	msm_hrtimer_queue_work(&df->boost_work,
+-			       ms_to_ktime(msm_devfreq_profile.polling_ms),
++			       ms_to_ktime(max_t(unsigned int, msm_devfreq_profile.polling_ms,
++					       MSM_DEVFREQ_BOOST_MS)),
+ 			       HRTIMER_MODE_REL);
+ }
+ 
+@@ -332,7 +336,7 @@ void msm_devfreq_active(struct msm_gpu *gpu)
+ 	 * interval, then we won't meet the threshold of busyness for
+ 	 * the governor to ramp up the freq.. so give some boost
+ 	 */
+-	if (idle_time > msm_devfreq_profile.polling_ms) {
++	if (idle_time > max_t(unsigned int, msm_devfreq_profile.polling_ms, MSM_DEVFREQ_BOOST_MS)) {
+ 		msm_devfreq_boost(gpu, 2);
+ 	}
+ }
+-- 
+2.56.1
+
