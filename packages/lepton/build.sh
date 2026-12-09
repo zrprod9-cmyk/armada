@@ -7,6 +7,7 @@ set -euxo pipefail
 source /src/mesa-android/BASE.env
 export NDK_VERSION NDK_SHA256
 source ./BASE.env
+source /src/toolchain.env
 
 NAME=lepton-guestos
 TREE=/tmp/guestos-android
@@ -33,6 +34,9 @@ cmake -S . -B build -G Ninja \
     -DANDROID_PLATFORM=${ANDROID_API} \
     -DANDROID_STL=c++_static \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_FLAGS="${ARMADA_MARCH}" \
+    -DCMAKE_CXX_FLAGS="${ARMADA_MARCH}" \
+    -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
     -DFOSSILIZE_CLI=OFF \
     -DFOSSILIZE_TESTS=OFF
 ninja -C build
