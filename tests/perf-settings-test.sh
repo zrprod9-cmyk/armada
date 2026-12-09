@@ -292,16 +292,23 @@ def fex_result(settings):
     env = {}
     launch.apply_fex(settings, "620", profiles, env)
     with open(env["FEX_APP_CONFIG"]) as f:
-        return env["FEX_APP_CONFIG"], json.load(f)
+        return env["FEX_APP_CONFIG"], json.load(f), env
 
 
-config_path, plain = fex_result({"fexProfile": "default"})
+config_path, plain, plain_env = fex_result({"fexProfile": "default"})
 check("config lands in test cache dir", config_path.startswith(WORK + "/armada-fex/"))
-_, with_perf = fex_result({"fexProfile": "default", "cores": "big", "nice": -5,
-                           "scheduler": "lavd",
-                           "env": {"X": "1"}, "wineTopology": False})
+_, with_perf, _ = fex_result({"fexProfile": "default", "cores": "big", "nice": -5,
+                              "scheduler": "lavd",
+                              "env": {"X": "1"}, "wineTopology": False})
 check("FEX config unaffected by perf keys", plain == with_perf)
 check("FEX config content sane", plain["Config"]["Multiblock"] == "0")
+check("default FEX profile marks ARMADA_FEX_CUSTOM=0", plain_env["ARMADA_FEX_CUSTOM"] == "0")
+_, _, missing_env = fex_result({})
+check("missing FEX profile marks ARMADA_FEX_CUSTOM=0", missing_env["ARMADA_FEX_CUSTOM"] == "0")
+_, _, nondefault_env = fex_result({"fexProfile": "fast"})
+check("non-default FEX profile marks ARMADA_FEX_CUSTOM=1", nondefault_env["ARMADA_FEX_CUSTOM"] == "1")
+_, _, custom_env = fex_result({"fexConfig": {"Multiblock": "1"}})
+check("custom fexConfig override marks ARMADA_FEX_CUSTOM=1", custom_env["ARMADA_FEX_CUSTOM"] == "1")
 check("missing profile uses safety fallback",
       launch.resolve_fex_config({}, profiles)["Multiblock"] == "0")
 check("thunk settings override base FEX config defaults",

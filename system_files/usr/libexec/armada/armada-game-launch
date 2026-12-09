@@ -137,6 +137,10 @@ def cache_dir(name):
     return pathlib.Path.home() / ".cache" / name
 
 
+def fex_allowed_keys(profiles):
+    return set().union(*(profile["config"].keys() for profile in profiles.values()))
+
+
 def resolve_fex_config(settings, profiles):
     profile_id = settings.get("fexProfile")
     if isinstance(profile_id, str) and profile_id in profiles:
@@ -145,6 +149,20 @@ def resolve_fex_config(settings, profiles):
     if isinstance(fex_config, dict):
         return fex_config
     return profiles["default"]["config"]
+
+
+def is_custom_fex_config(settings, profiles):
+    """Return True only when the user picked a non-default FEX profile or custom overrides."""
+    profile_id = settings.get("fexProfile")
+    if isinstance(profile_id, str) and profile_id in profiles:
+        return profile_id != "default"
+    fex_config = settings.get("fexConfig")
+    if isinstance(fex_config, dict):
+        allowed = fex_allowed_keys(profiles)
+        default_cfg = {k: v for k, v in profiles["default"]["config"].items() if k in allowed}
+        custom_cfg = {k: v for k, v in fex_config.items() if k in allowed}
+        return custom_cfg != default_cfg
+    return False
 
 
 def apply_fex(settings, game_id, profiles, env):
@@ -156,7 +174,7 @@ def apply_fex(settings, game_id, profiles, env):
     for key in ("RootFS", "ThunkGuestLibs", "ThunkHostLibs"):
         config.get("Config", {}).pop(key, None)
 
-    allowed = set().union(*(profile["config"].keys() for profile in profiles.values()))
+    allowed = fex_allowed_keys(profiles)
     fex_config = resolve_fex_config(settings, profiles)
     config.setdefault("Config", {}).update({k: v for k, v in fex_config.items() if k in allowed})
     config["ThunksDB"] = thunk_settings(settings, config.get("ThunksDB", {}))
@@ -179,6 +197,7 @@ def apply_fex(settings, game_id, profiles, env):
             f.write("\n")
         os.replace(tmp, target)
         env["FEX_APP_CONFIG"] = str(target)
+        env["ARMADA_FEX_CUSTOM"] = "1" if is_custom_fex_config(settings, profiles) else "0"
     finally:
         tmp.unlink(missing_ok=True)
 

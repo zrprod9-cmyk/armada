@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Armada Contributor <dev@armada-os.local>
+Date: Wed, 9 Dec 2026 20:13:34 +0000
+Subject: [PATCH] proton: keep Valve FEX overrides under default Armada FEX
+ profile
+
+armada-game-launch writes the base and default FEX profile keys into Config and sets ARMADA_FEX_CUSTOM=0 when the user has not chosen a non-default profile or custom fexConfig override. Without this check, 0002 filters out Valve's per-program AppOverrides keys (such as X87ReducedPrecision, TSOEnabled, and Multiblock) whenever those keys exist in Config, silently dropping Valve's per-game FEX compatibility profiles.
+---
+ proton | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/proton b/proton
+index c789c83..0bfe4b6 100755
+--- a/proton
++++ b/proton
+@@ -2263,10 +2263,13 @@ class Session:
+                     if not isinstance(app_config, dict):
+                         raise ValueError("not a JSON object")
+                     if game_profile and "AppOverrides" not in app_config:
+-                        # FEX applies AppOverrides after Config, so leave out what the launcher set.
++                        # FEX applies AppOverrides after Config; keep Valve's overrides when Armada
++                        # only supplied its default FEX profile, and leave out explicit user overrides.
+                         chosen = app_config.get("Config", {})
+                         if not isinstance(chosen, dict):
+                             raise ValueError("Config is not an object")
++                        if self.env.get("ARMADA_FEX_CUSTOM") == "0":
++                            chosen = {}
+                         profile = {program: {k: v for k, v in settings.items() if k not in chosen}
+                                    for program, settings in game_profile.items()}
+                         profile = {program: settings for program, settings in profile.items() if settings}
+-- 
+2.56.1
+
