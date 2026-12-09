@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -110,19 +111,34 @@ class BundledSource:
 
     def __init__(self, path=None):
         self.path = path
+        self._cache = None
 
     def bundled(self):
-        data = (self.path or plugin_dir() / BUNDLED_CATALOG_FILE).read_bytes()
-        return parse_document(data), data
+        path = self.path or plugin_dir() / BUNDLED_CATALOG_FILE
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size)
+        cached = self._cache
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        data = path.read_bytes()
+        doc = parse_document(data)
+        revision = "bundled-" + hashlib.sha256(data).hexdigest()[:16]
+        self._cache = (key, doc, data, revision)
+        return doc, data
 
     def active(self):
-        import hashlib
         try:
             doc, data = self.bundled()
+            cached = self._cache
+            if cached is not None and cached[2] is data:
+                revision = cached[3]
+            else:
+                revision = "bundled-" + hashlib.sha256(data).hexdigest()[:16]
         except (OSError, ValueError) as error:
             print("{}: bundled catalog unusable: {}".format(profile.name, error))
-            doc, data = {"apps": [], "categories": []}, b""
-        return {**doc, "revision": "bundled-" + hashlib.sha256(data).hexdigest()[:16]}
+            doc = {"apps": [], "categories": []}
+            revision = "bundled-" + hashlib.sha256(b"").hexdigest()[:16]
+        return {**doc, "revision": revision}
 
 
 def store_version():
@@ -365,7 +381,7 @@ def find_app(app_id):
     return None
 
 
-def flatpak_refs(max_age=3.0):
+def flatpak_refs(max_age=15.0):
     if time.monotonic() - _flatpak_cache["at"] <= max_age:
         return _flatpak_cache["refs"]
     # One refresher at a time; concurrent callers get the stale copy instead
@@ -380,9 +396,10 @@ def flatpak_refs(max_age=3.0):
             timeout=15,
             env=clean_env(),
         )
-        rows = parse_flatpak_columns(result.stdout)
-        _flatpak_cache.update({"refs": set(rows), "versions": {ref: row[0] for ref, row in rows.items()},
-                               "commits": {ref: row[1] for ref, row in rows.items()}})
+        if result.returncode == 0:
+            rows = parse_flatpak_columns(result.stdout)
+            _flatpak_cache.update({"refs": set(rows), "versions": {ref: row[0] for ref, row in rows.items()},
+                                   "commits": {ref: row[1] for ref, row in rows.items()}})
     except (OSError, subprocess.TimeoutExpired):
         pass
     finally:
@@ -497,8 +514,8 @@ def version_label(app, tag):
     return tag
 
 
-def installed_map(current=None):
-    state = records.load_state()
+def installed_map(current=None, state=None):
+    state = records.load_state() if state is None else state
     refs = flatpak_refs()
     entries = state.get("entries") or {}
     result = {}

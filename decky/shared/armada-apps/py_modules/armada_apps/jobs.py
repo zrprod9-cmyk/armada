@@ -350,17 +350,18 @@ def status_payload():
     another plugin's; listing them here would make the panel chase apps it
     can never find."""
     current = profile.source.active()
+    state = records.load_state()
     hidden = profile.hidden_ids
     active = status()
     busy = any(job["phase"] in ACTIVE_PHASES for job in active)
     return {
         "catalogRevision": current["revision"],
         "jobs": active,
-        "installed": catalog.installed_map(current),
-        "shortcuts": {key: value for key, value in records.shortcuts().items() if key not in hidden},
-        "pending": [app_id for app_id in records.pending_shortcuts() if app_id not in hidden],
+        "installed": catalog.installed_map(current, state=state),
+        "shortcuts": {key: value for key, value in (state.get("shortcuts") or {}).items() if key not in hidden},
+        "pending": [app_id for app_id in (state.get("pendingShortcuts") or []) if app_id not in hidden],
         "updates": updates.known(current),
         "updateCheck": updates.state(),
         # A failed reload restarts Decky, losing this plugin's queue.
-        "reload": [] if busy else records.pending_reloads(),
+        "reload": [] if busy else list(state.get("pendingReloads") or []),
     }

@@ -192,7 +192,15 @@ def download_to(fh, url, cancel, progress):
         final = resp.geturl() or url
         if not _https_only(final):
             raise RuntimeError("Refusing redirect to non-HTTPS URL")
-        total = int(resp.headers.get("Content-Length") or 0)
+        raw_length = resp.headers.get("Content-Length")
+        total = 0
+        if raw_length:
+            try:
+                parsed = int(raw_length)
+                if parsed > 0:
+                    total = parsed
+            except (TypeError, ValueError):
+                pass
         done = 0
         while True:
             if cancel.is_set():
@@ -203,6 +211,8 @@ def download_to(fh, url, cancel, progress):
             fh.write(chunk)
             done += len(chunk)
             progress(done, total)
+        if total and done < total:
+            raise RuntimeError("Download was truncated ({} of {} bytes)".format(done, total))
 
 
 def _clean_output(raw):
