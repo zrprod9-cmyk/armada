@@ -21,3 +21,6 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
   source: armada
 - `patches/0009-feat-ssc-mount-correction-from-the-environment.patch`
   source: armada
+- `patches/0010-perf-ssc-poll-rate-and-idle-pause.patch`
+  source: armada
+  notes: Derives the FastRPC SourceDriver poll_rate from the configured SSC sample_rate instead of the default 400Hz (2.5ms) loop, and disables SSC sensor streaming when both gyroscope and accelerometer events are filtered out while preserving system-sleep suspend state.

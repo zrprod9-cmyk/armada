@@ -1,0 +1,183 @@
+From 6b5a98d20811e2c38a2d1f5b6eee3e83b466c489 Mon Sep 17 00:00:00 2001
+From: zrprod9-cmyk <zrprod9-cmyk@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 10:52:41 +0100
+Subject: [PATCH] perf(ssc): match poll rate to sample_rate and pause idle
+ sensors
+
+FastRpcDevice used SourceDriver::new defaults (2.5ms / 400Hz polling)
+regardless of the configured SSC sample_rate (200Hz default). Derive
+SourceDriverOptions::poll_rate from the configured IMU sample_rate, and
+pause SSC sensor reports when both gyroscope and accelerometer events
+are filtered while preserving sleep suspend state.
+---
+ src/drivers/ssc/driver.rs           | 52 +++++++++++++++++++++++++----
+ src/input/source/fastrpc.rs         | 15 +++++++--
+ src/input/source/fastrpc/ssc_imu.rs |  5 +++
+ 3 files changed, 62 insertions(+), 10 deletions(-)
+
+diff --git a/src/drivers/ssc/driver.rs b/src/drivers/ssc/driver.rs
+index 1cbd886..89bdcf6 100644
+--- a/src/drivers/ssc/driver.rs
++++ b/src/drivers/ssc/driver.rs
+@@ -28,6 +28,7 @@ pub struct Driver {
+     next_open: Instant,
+     open_failed: bool,
+     suspended: bool,
++    idle_paused: bool,
+     // Bumped when a sensor is replaced, so the old one's callback goes quiet.
+     generation: [Arc<AtomicU32>; 2],
+ 
+@@ -62,12 +63,15 @@ impl Driver {
+             next_open: Instant::now(),
+             open_failed: false,
+             suspended: false,
++            idle_paused: false,
+             generation: Default::default(),
+             tx,
+             rx,
+             filtered_events: Default::default(),
+             mount_matrix: mount_matrix.unwrap_or_default(),
+-            sample_rate: sample_rate.unwrap_or(DEFAULT_SAMPLE_RATE_HZ),
++            sample_rate: sample_rate
++                .filter(|rate| rate.is_finite() && *rate > 0.0)
++                .unwrap_or(DEFAULT_SAMPLE_RATE_HZ),
+             accel_correction,
+             gyro_correction,
+             gyro_bias: gyro_auto_calibration.then(GyroBias::default),
+@@ -148,12 +152,35 @@ impl Driver {
+         }
+     }
+ 
++    pub fn sample_rate(&self) -> f64 {
++        self.sample_rate
++    }
++
++    fn sensors_active(&self) -> bool {
++        !self.suspended && !self.idle_paused
++    }
++
++    fn all_filtered(&self) -> bool {
++        let mut gyro = false;
++        let mut accel = false;
++        for event in &self.filtered_events {
++            match event {
++                Event::Gyro(_) => gyro = true,
++                Event::Accelerometer(_) => accel = true,
++            }
++        }
++        gyro && accel
++    }
++
+     /// Disable the sensors' reports for system sleep. An open sensor keeps
+     /// the ADSP awake and the SoC out of its deep sleep states.
+     pub fn suspend(&mut self) {
+         if !self.suspended {
++            let was_active = self.sensors_active();
+             self.suspended = true;
+-            self.set_sensors_enabled(false);
++            if was_active {
++                self.set_sensors_enabled(false, "sleep");
++            }
+         }
+     }
+ 
+@@ -161,11 +188,16 @@ impl Driver {
+     pub fn resume(&mut self) {
+         if self.suspended {
+             self.suspended = false;
+-            self.set_sensors_enabled(true);
++            if self.sensors_active() {
++                self.set_sensors_enabled(true, "sleep");
++            }
+         }
+     }
+ 
+-    fn set_sensors_enabled(&mut self, enabled: bool) {
++    fn set_sensors_enabled(&mut self, enabled: bool, reason: &str) {
++        if self.gyroscope.is_none() && self.accelerometer.is_none() {
++            return;
++        }
+         let sensors = [&mut self.gyroscope, &mut self.accelerometer];
+         for (sensor, generation) in sensors.into_iter().zip(&self.generation) {
+             let Some(opened) = sensor else { continue };
+@@ -184,14 +216,20 @@ impl Driver {
+         // Samples queued while a request blocked are stale.
+         while self.rx.try_recv().is_ok() {}
+         if enabled {
+-            log::info!("SSC sensors enabled after sleep");
++            log::info!("SSC sensors enabled after {reason}");
+         } else {
+-            log::info!("SSC sensors disabled for sleep");
++            log::info!("SSC sensors disabled for {reason}");
+         }
+     }
+ 
+     pub fn update_filtered_events(&mut self, events: Vec<Event>) {
++        let was_active = self.sensors_active();
+         self.filtered_events = events;
++        self.idle_paused = self.all_filtered();
++        let now_active = self.sensors_active();
++        if was_active != now_active {
++            self.set_sensors_enabled(now_active, "idle");
++        }
+     }
+ 
+     pub fn get_default_event_filter(&self) -> Result<Vec<Event>, Box<dyn Error + Send + Sync>> {
+@@ -204,7 +242,7 @@ impl Driver {
+ 
+     /// Poll the device for data
+     pub fn poll(&mut self) -> Result<Vec<Event>, Box<dyn Error + Send + Sync>> {
+-        if !self.suspended {
++        if self.sensors_active() {
+             self.try_open();
+         }
+ 
+diff --git a/src/input/source/fastrpc.rs b/src/input/source/fastrpc.rs
+index 4a88e0b..d685f4a 100644
+--- a/src/input/source/fastrpc.rs
++++ b/src/input/source/fastrpc.rs
+@@ -12,7 +12,7 @@ use crate::{
+     udev::device::UdevDevice,
+ };
+ 
+-use super::{InputError, OutputError, SourceDeviceCompatible, SourceDriver};
++use super::{InputError, OutputError, SourceDeviceCompatible, SourceDriver, SourceDriverOptions};
+ 
+ enum DriverType {
+     // Unknown,
+@@ -87,8 +87,17 @@ impl FastRpcDevice {
+             // DriverType::Unknown => Err("No driver for FastRPC interface found".into()),
+             DriverType::SscImu => {
+                 let device = SscImu::new(device_info.clone(), imu_config)?;
+-                let source_device =
+-                    SourceDriver::new(composite_device, device, device_info.into(), conf);
++                let options = SourceDriverOptions {
++                    poll_rate: device.poll_rate(),
++                    ..Default::default()
++                };
++                let source_device = SourceDriver::new_with_options(
++                    composite_device,
++                    device,
++                    device_info.into(),
++                    options,
++                    conf,
++                );
+                 Ok(Self::SscImu(source_device))
+             }
+         }
+diff --git a/src/input/source/fastrpc/ssc_imu.rs b/src/input/source/fastrpc/ssc_imu.rs
+index 04884bb..fd0c456 100644
+--- a/src/input/source/fastrpc/ssc_imu.rs
++++ b/src/input/source/fastrpc/ssc_imu.rs
+@@ -50,6 +50,11 @@ impl SscImu {
+ 
+         Ok(Self { driver })
+     }
++
++    pub fn poll_rate(&self) -> std::time::Duration {
++        std::time::Duration::from_secs_f64(1.0 / self.driver.sample_rate())
++            .max(std::time::Duration::from_millis(1))
++    }
+ }
+ 
+ impl SourceInputDevice for SscImu {
