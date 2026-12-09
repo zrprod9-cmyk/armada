@@ -4,6 +4,7 @@ from armada_control.calibration import (
     begin_session,
     controller_state,
     end_session,
+    force_end_session,
     reset_calibration_params,
     save_calibration,
     start_recording,
@@ -219,6 +220,9 @@ class Plugin:
 
     async def end_calibration_session(self, token=None):
         return await asyncio.to_thread(end_session, token)
+
+    async def _unload(self):
+        await asyncio.to_thread(force_end_session)
 
     async def get_fans_state(self):
         return await asyncio.to_thread(get_fans_state)
