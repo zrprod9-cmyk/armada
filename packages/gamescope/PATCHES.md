@@ -84,3 +84,7 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
 
 - `patches/0039-wsi-allow-disabling-hdr-per-process.patch`
   source: armada
+
+- `patches/0040-vblankmanager-bounded-prewake-on-deep-arm-idle.patch`
+  source: armada
+  notes: bounds pre-wake lead by the pre-vblank offset so multi-ms ARM cpuidle residencies still pre-wake
