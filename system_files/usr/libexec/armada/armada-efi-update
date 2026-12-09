@@ -6,6 +6,7 @@ ESP=${ESP:-/boot/efi}
 BOOTROOT=${BOOTROOT:-/boot}
 SYSROOT=${SYSROOT:-/}
 ARGS_FILE=${ARGS_FILE:-/usr/lib/armada/bootimg-args}
+STAMP=${ESP}/.armada-efi.id
 
 die() {
     echo "armada-efi-update: $*" >&2
@@ -35,12 +36,12 @@ deploy=$(realpath -e "${SYSROOT%/}${ostree}") || die "cannot resolve deployment:
 if [ ! -x "${deploy}/usr/libexec/armada/armada-efi-update" ]; then
     disabled=
     for file in "${ESP}/EFI/BOOT/BOOTAA64.EFI" "${ESP}/EFI/systemd/systemd-bootaa64.efi" \
-        "${ESP}/loader/entries"/armada-*.conf "${ESP}/ostree"; do
+        "${ESP}/loader/entries"/armada-*.conf "${ESP}/ostree" "${STAMP}"; do
         [ -e "${file}" ] || continue
         rm -rf "${file}"
         disabled=1
     done
-    sync
+    [ -z "${disabled}" ] || sync
     if [ -n "${disabled}" ]; then
         echo "armada-efi-update: disabled EFI for older deployment ${deploy##*/}; using /KERNEL"
     fi
@@ -50,6 +51,19 @@ fi
 linux=$(sed -n 's/^linux //p' "${entry}" | head -1)
 dtbs=${BOOTROOT}$(dirname "${linux#/boot}")/dtb/qcom
 [ -d "${dtbs}" ] || die "missing DTB directory: ${dtbs}"
+
+stamp_id=$(
+    {
+        printf 'deploy=%s\nentry=%s\n' "${deploy}" "${entry}"
+        find "${BOOTROOT}/ostree" "${BOOTROOT}/loader/entries" -maxdepth 3 -type f \
+            -printf '%P %s %T@ %C@\n' 2>/dev/null | LC_ALL=C sort
+    } | sha256sum | awk '{print $1}'
+)
+if [ -f "${STAMP}" ] && [ "$(cat "${STAMP}" 2>/dev/null || true)" = "${stamp_id}" ] &&
+    [ -e "${ESP}/ostree" ] && [ -e "${ESP}/loader/entries/armada-${entry##*/}" ] &&
+    [ -d "${ESP}/dtbs/qcom" ]; then
+    exit 0
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
@@ -79,15 +93,20 @@ done
 printf 'timeout 3\neditor no\ndefault armada-*\n' > "${work}/loader.conf"
 
 # Make room before copying. Entries go first so the menu never lists a missing kernel.
+dirty=0
 stale=()
 for dir in "${ESP}/ostree"/*; do
     [ ! -e "${dir}" ] || [ -e "${BOOTROOT}/ostree/${dir##*/}" ] || stale+=("${dir}")
 done
-for dir in "${stale[@]}"; do
-    { grep -ls "^linux /ostree/${dir##*/}/" "${ESP}/loader/entries"/armada-*.conf || true; } | xargs -r rm -f
-done
-sync
-rm -rf "${stale[@]}"
+if [ "${#stale[@]}" -gt 0 ]; then
+    dirty=1
+    rm -f "${STAMP}"
+    for dir in "${stale[@]}"; do
+        { grep -ls "^linux /ostree/${dir##*/}/" "${ESP}/loader/entries"/armada-*.conf || true; } | xargs -r rm -f
+    done
+    sync
+    rm -rf "${stale[@]}"
+fi
 
 sources=() targets=()
 needed=$((4 * 1024 * 1024))
@@ -115,6 +134,7 @@ done
 available=$(df -B1 --output=avail "${ESP}" | tail -1)
 [ "${available}" -ge "${needed}" ] || die "insufficient space on ${ESP} (need ${needed} bytes)"
 for i in "${!sources[@]}"; do
+    dirty=1
     target=${targets[i]}
     mkdir -p "$(dirname "${target}")"
     cp -f "${sources[i]}" "${target}.new" || die "could not stage ${sources[i]} at ${target}.new"
@@ -122,17 +142,31 @@ for i in "${!sources[@]}"; do
     mv -f "${target}.new" "${target}" || die "could not install ${target}"
 done
 
+remove_if_present() {
+    local path
+    for path in "$@"; do
+        [ -e "${path}" ] || continue
+        rm -rf "${path}"
+        dirty=1
+    done
+}
+
 # bootc-image-builder's shim and GRUB can't boot these devices.
-rm -f "${ESP}/EFI/BOOT/fbaa64.efi" "${ESP}/EFI/BOOT/BOOTAA64.CSV" \
-    "${ESP}/EFI/BOOT/grub.cfg" "${ESP}/EFI/BOOT/grubaa64.efi"
-rm -rf "${ESP}/EFI/fedora" "${ESP}/EFI.disabled"
+remove_if_present "${ESP}/EFI/BOOT/fbaa64.efi" "${ESP}/EFI/BOOT/BOOTAA64.CSV" \
+    "${ESP}/EFI/BOOT/grub.cfg" "${ESP}/EFI/BOOT/grubaa64.efi" \
+    "${ESP}/EFI/fedora" "${ESP}/EFI.disabled"
 for file in "${ESP}/loader/entries"/armada-*.conf; do
-    [ ! -e "${file}" ] || [ -e "${work}/entries/${file##*/}" ] || rm -f "${file}"
+    [ ! -e "${file}" ] || [ -e "${work}/entries/${file##*/}" ] || remove_if_present "${file}"
 done
 for dtb in "${ESP}/dtbs/qcom"/*.dtb; do
-    [ ! -e "${dtb}" ] || [ -f "${dtbs}/${dtb##*/}" ] || rm -f "${dtb}"
+    [ ! -e "${dtb}" ] || [ -f "${dtbs}/${dtb##*/}" ] || remove_if_present "${dtb}"
 done
-sync
+if [ ! -f "${STAMP}" ] || [ "$(cat "${STAMP}" 2>/dev/null || true)" != "${stamp_id}" ]; then
+    printf '%s\n' "${stamp_id}" > "${STAMP}.new" || die "could not write ${STAMP}.new"
+    mv -f "${STAMP}.new" "${STAMP}" || die "could not install ${STAMP}"
+    dirty=1
+fi
+[ "${dirty}" -eq 0 ] || sync
 if [ "${#sources[@]}" -gt 0 ]; then
     echo "armada-efi-update: synced ${#sources[@]} files for ${deploy##*/}"
 fi

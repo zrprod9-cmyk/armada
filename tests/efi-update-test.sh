@@ -84,11 +84,16 @@ test ! -e "${esp}/EFI/fedora"
 test ! -e "${esp}/EFI/BOOT/grubaa64.efi"
 test ! -e "${esp}/EFI.disabled"
 test -s "${esp}/KERNEL"
+test -s "${esp}/.armada-efi.id"
 [ -z "$(find "${esp}" -name "*.new")" ]
 
-# A second run with nothing changed copies nothing.
+# A second run with nothing changed hits the fast-path without calling sync.
+printf '#!/bin/sh\n: > "%s/sync-called"\n' "${work}" > "${work}/bin/sync"
+chmod +x "${work}/bin/sync"
 run > "${work}/log"
 test ! -s "${work}/log"
+test ! -e "${work}/sync-called"
+rm "${work}/bin/sync"
 
 # A loader.conf the user changed is kept.
 printf 'timeout 10\n' > "${esp}/loader/loader.conf"
@@ -118,6 +123,7 @@ test ! -e "${esp}/loader/entries/armada-ostree-1.conf"
 printf other | cmp - "${esp}/loader/entries/other-os.conf"
 printf 'timeout 10\n' | cmp - "${esp}/loader/loader.conf"
 test ! -e "${esp}/ostree"
+test ! -e "${esp}/.armada-efi.id"
 test -s "${esp}/KERNEL"
 
 # Moving forward again restores the EFI boot files.
