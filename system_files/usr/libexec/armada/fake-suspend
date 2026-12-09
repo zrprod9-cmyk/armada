@@ -67,8 +67,17 @@ display_on() {
     fi
 }
 
-mute_audio()   { as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null || true; }
-unmute_audio() { as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true; }
+mute_audio() {
+    if ! as_session wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -q '\[MUTED\]'; then
+        : > "$SAVE_DIR/unmute-audio"
+        as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null || true
+    fi
+}
+unmute_audio() {
+    if [[ -f "$SAVE_DIR/unmute-audio" ]]; then
+        as_session wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null || true
+    fi
+}
 
 lights_off() { timeout 5 /usr/bin/armada-rgb sleep || log "armada-rgb sleep failed"; }
 lights_on()  { timeout 5 /usr/bin/armada-rgb wake || log "armada-rgb wake failed"; }
