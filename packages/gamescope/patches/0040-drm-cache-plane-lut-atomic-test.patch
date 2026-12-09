@@ -17,8 +17,10 @@ the cache cleanly.
 diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
 --- a/src/Backends/DRMBackend.cpp
 +++ b/src/Backends/DRMBackend.cpp
-@@ -1028,6 +1028,8 @@ void flip_handler_thread_run(void)
+@@ -1028,6 +1028,10 @@ void flip_handler_thread_run(void)
  
++static void drm_invalidate_plane_luts_test_cache();
++
  static bool refresh_state( drm_t *drm )
  {
 +	drm_invalidate_plane_luts_test_cache();
@@ -26,7 +28,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  	drmModeRes *pResources = drmModeGetResources( drm->fd );
  	if ( pResources == nullptr )
  	{
-@@ -2421,6 +2423,8 @@ void drm_sleep_screen( gamescope::GamescopeScreenType eType, bool bSleep )
+@@ -2421,6 +2425,8 @@ void drm_sleep_screen( gamescope::GamescopeScreenType eType, bool bSleep )
  
  void finish_drm(struct drm_t *drm)
  {
@@ -35,7 +37,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  	// Shut down the lease socket thread before revoking the lease
  	if ( drm->bLeaseThreadRunning.load() )
  	{
-@@ -2832,6 +2836,22 @@ struct LiftoffStateCacheEntryKasher
+@@ -2832,6 +2838,22 @@ struct LiftoffStateCacheEntryKasher
  
  std::unordered_set<LiftoffStateCacheEntry, LiftoffStateCacheEntryKasher> g_LiftoffStateCache;
  
@@ -58,7 +60,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  static inline amdgpu_transfer_function colorspace_to_plane_degamma_tf(GamescopeAppTextureColorspace colorspace)
  {
  	switch ( colorspace )
-@@ -2931,8 +2951,15 @@ static bool drm_layer_uses_auto_hdr_luts( const drm_t *drm, const FrameInfo_t::L
+@@ -2931,8 +2953,15 @@ static bool drm_layer_uses_auto_hdr_luts( const drm_t *drm, const FrameInfo_t::L
  
  // liftoff cannot place per-plane colorop properties, so after it picks the planes each
  // one gets the tables of its layer's EOTF and the finished request is tested once more.
@@ -75,7 +77,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  	for ( std::unique_ptr< gamescope::CDRMPlane > &pPlane : drm->planes )
  	{
  		if ( !pPlane->GetLutPipeline() )
-@@ -2968,8 +2995,39 @@ static int drm_set_plane_luts( struct drm_t *drm, const FrameInfo_t *frameInfo )
+@@ -2968,8 +2997,39 @@ static int drm_set_plane_luts( struct drm_t *drm, const FrameInfo_t *frameInfo )
  		props.LUT3D_BYPASS->SetPendingValue( drm->req, 0, false );
  	}
  
@@ -116,7 +118,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  }
  
  LiftoffStateCacheEntry FrameInfoToLiftoffStateCacheEntry( struct drm_t *drm, const FrameInfo_t *frameInfo )
-@@ -3792,7 +3850,10 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
+@@ -3792,7 +3852,10 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
  	// move to another CRTC or whatever which might have differing caps.
  	// (same with different modes)
  	if (needs_modeset)
@@ -127,7 +129,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  
  	if (is_liftoff_caching_enabled())
  	{
-@@ -4086,7 +4147,7 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
+@@ -4086,7 +4149,7 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
  	}
  
  	if ( ret == 0 && drm->bPlaneLuts )
@@ -136,7 +138,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  
  	// If we aren't modesetting and we got -EINVAL, that means that we
  	// probably can't do this layout, so add it to our state cache so we don't
-@@ -4109,6 +4170,7 @@ bool g_bForceAsyncFlips = false;
+@@ -4109,6 +4172,7 @@ bool g_bForceAsyncFlips = false;
  
  void drm_rollback( struct drm_t *drm )
  {
@@ -144,7 +146,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  	drm->pending = drm->current;
  
  	for ( std::unique_ptr< gamescope::CDRMCRTC > &pCRTC : drm->crtcs )
-@@ -4536,6 +4598,7 @@ bool drm_set_connector( struct drm_t *drm, gamescope::CDRMConnector *conn )
+@@ -4536,6 +4600,7 @@ bool drm_set_connector( struct drm_t *drm, gamescope::CDRMConnector *conn )
  
  static void drm_unset_connector( struct drm_t *drm )
  {
@@ -152,7 +154,7 @@ diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
  	drm->pCRTC = nullptr;
  	drm->pPrimaryPlane = nullptr;
  
-@@ -4728,6 +4791,7 @@ void drm_set_orientation( struct drm_t *drm, bool isRotated)
+@@ -4728,6 +4793,7 @@ void drm_set_orientation( struct drm_t *drm, bool isRotated)
  int g_nDynamicRefreshHz = 0;
  static void drm_unset_mode( struct drm_t *drm, bool force )
  {
