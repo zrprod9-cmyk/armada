@@ -64,8 +64,8 @@ TIMESTAMP=$(TZ=UTC date +%m%d%H)
 
 sed -i \
   -e "/^Release:/s/%{?dist}/.${TIMESTAMP}%{?dist}.armada/" \
-  -e "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH}" \
-  -e "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH}" \
+  -e "/^%conf$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH}" \
+  -e "/^%conf$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH}" \
   -e "s/^%autosetup\>/%autosetup -p1/" \
   -e "s/pkgconfig(wayland-protocols) >= 1.17/pkgconfig(wayland-protocols) >= 1.22/" \
   -e "s/^%caps(cap_sys_nice=eip) %{_bindir}\/gamescope$/%{_bindir}\/gamescope/" \
@@ -74,6 +74,7 @@ sed -i \
 
 # Fail in case spec is invalid
 rpmspec -P "${SPEC}" >/dev/null
+rpmspec -P "${SPEC}" | grep -Fq -- "${ARMADA_MARCH}"
 
 dnf -y builddep "${SPEC}"
 anda build --rpm-builder=rpmbuild "${PKG}/pkg"
