@@ -2,37 +2,50 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import logging
 import os
-import subprocess
-import time
+import signal
 from pathlib import Path
 
 LOG = logging.getLogger("armada-steam-charging-eta")
 ROOT = Path("/run/vpower")
-UP = [
-    "busctl", "--system", "get-property", "org.freedesktop.UPower",
-    "/org/freedesktop/UPower/devices/DisplayDevice",
-    "org.freedesktop.UPower.Device",
-]
-ROOT_UP = [*UP[:4], "/org/freedesktop/UPower", "org.freedesktop.UPower"]
+UPOWER_NAME = "org.freedesktop.UPower"
+ROOT_PATH = "/org/freedesktop/UPower"
+ROOT_IFACE = "org.freedesktop.UPower"
+DEVICE_PATH = "/org/freedesktop/UPower/devices/DisplayDevice"
+DEVICE_IFACE = "org.freedesktop.UPower.Device"
+DBUS_PROPS_IFACE = "org.freedesktop.DBus.Properties"
+TRACKED_DEVICE_KEYS = ("State", "Percentage", "TimeToFull", "TimeToEmpty")
+TRACKED_ROOT_KEYS = ("OnBattery",)
+
+GLib = None
+Gio = None
 
 
-def upower(name, root=False):
-    output = subprocess.check_output([*(ROOT_UP if root else UP), name], text=True, timeout=2)
-    return output.split(maxsplit=1)[1].strip()
+def ensure_gi():
+    global GLib, Gio
+    if GLib is not None and Gio is not None:
+        return
+    import gi
+
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio as gio_mod, GLib as glib_mod
+
+    Gio = gio_mod
+    GLib = glib_mod
 
 
-def write(name, value):
-    temporary = ROOT / f".{name}.{os.getpid()}"
-    temporary.write_text(f"{value}\n")
-    os.replace(temporary, ROOT / name)
+def write(name, value, root=ROOT):
+    root.mkdir(parents=True, exist_ok=True)
+    temporary = root / f".{name}.{os.getpid()}"
+    temporary.write_text(f"{value}\n", encoding="utf-8")
+    os.replace(temporary, root / name)
 
 
-def publish():
-    state = int(upower("State"))
-    on_battery = upower("OnBattery", root=True) == "true"
-    percent = float(upower("Percentage"))
-    time_to_full = int(upower("TimeToFull"))
-    time_to_empty = int(upower("TimeToEmpty"))
+def build_values(state, on_battery, percent, time_to_full, time_to_empty):
+    state = int(state)
+    on_battery = bool(on_battery)
+    percent = float(percent)
+    time_to_full = int(time_to_full)
+    time_to_empty = int(time_to_empty)
 
     charging = state == 1
     discharging = state in (2, 3, 6)
@@ -44,29 +57,167 @@ def publish():
     secs_until_full = time_to_full if charging and time_to_full > 0 else -1
     secs_until_shutdown = time_to_empty if discharging and time_to_empty > 0 else -1
 
-    values = {
+    return {
         "ac_status": "Disconnected" if on_battery else "Connected",
         "battery_percent": f"{percent:.2f}",
         "battery_status": status,
         "secs_until_battery_full": secs_until_full,
         "secs_until_shutdown_request": secs_until_shutdown,
     }
-    for name, value in values.items():
-        write(name, value)
+
+
+class VpowerPublisher:
+    def __init__(self, connection=None, root=ROOT):
+        self.connection = connection
+        self.root = root
+        self.props = {}
+        self.last_written = {}
+        self.last_error = None
+        self.retry_id = 0
+        self.watch_id = 0
+        self.sub_ids = []
+
+    def publish_props(self):
+        required = (*TRACKED_DEVICE_KEYS, *TRACKED_ROOT_KEYS)
+        if not all(key in self.props for key in required):
+            return False
+        values = build_values(
+            self.props["State"],
+            self.props["OnBattery"],
+            self.props["Percentage"],
+            self.props["TimeToFull"],
+            self.props["TimeToEmpty"],
+        )
+        for name, value in values.items():
+            if self.last_written.get(name) != value:
+                write(name, value, self.root)
+                self.last_written[name] = value
+        return True
+
+    def fetch_all(self):
+        device_props = self.connection.call_sync(
+            UPOWER_NAME,
+            DEVICE_PATH,
+            DBUS_PROPS_IFACE,
+            "GetAll",
+            GLib.Variant("(s)", (DEVICE_IFACE,)),
+            GLib.VariantType("(a{sv})"),
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+        ).unpack()[0]
+        on_battery = self.connection.call_sync(
+            UPOWER_NAME,
+            ROOT_PATH,
+            DBUS_PROPS_IFACE,
+            "Get",
+            GLib.Variant("(ss)", (ROOT_IFACE, "OnBattery")),
+            GLib.VariantType("(v)"),
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+        ).unpack()[0]
+        return device_props, on_battery
+
+    def sync(self):
+        try:
+            device_props, on_battery = self.fetch_all()
+            updated = {"OnBattery": on_battery}
+            for key in TRACKED_DEVICE_KEYS:
+                if key in device_props:
+                    updated[key] = device_props[key]
+            self.props.update(updated)
+            self.publish_props()
+            self.last_error = None
+            return True
+        except Exception as error:
+            if str(error) != self.last_error:
+                LOG.warning("vpower update unavailable: %s", error)
+                self.last_error = str(error)
+            return False
+
+    def cancel_retry(self):
+        if self.retry_id:
+            GLib.source_remove(self.retry_id)
+            self.retry_id = 0
+
+    def schedule_retry(self):
+        if self.retry_id:
+            return
+        self.retry_id = GLib.timeout_add_seconds(2, self.on_retry)
+
+    def on_retry(self):
+        if self.sync():
+            self.retry_id = 0
+            return False
+        return True
+
+    def on_name_appeared(self, *_args):
+        self.cancel_retry()
+        if not self.sync():
+            self.schedule_retry()
+
+    def on_name_vanished(self, *_args):
+        self.cancel_retry()
+
+    def on_properties_changed(self, _conn, _sender, path, _iface, _signal, params):
+        iface_name, changed, invalidated = params.unpack()
+        if path == DEVICE_PATH and iface_name == DEVICE_IFACE:
+            tracked = TRACKED_DEVICE_KEYS
+        elif path == ROOT_PATH and iface_name == ROOT_IFACE:
+            tracked = TRACKED_ROOT_KEYS
+        else:
+            return
+        if any(key in tracked for key in invalidated):
+            self.sync()
+            return
+        relevant = {key: value for key, value in changed.items() if key in tracked}
+        if not relevant:
+            return
+        self.props.update(relevant)
+        try:
+            self.publish_props()
+            self.last_error = None
+        except Exception as error:
+            if str(error) != self.last_error:
+                LOG.warning("vpower update unavailable: %s", error)
+                self.last_error = str(error)
+
+    def start(self):
+        ensure_gi()
+        for path in (DEVICE_PATH, ROOT_PATH):
+            self.sub_ids.append(
+                self.connection.signal_subscribe(
+                    UPOWER_NAME,
+                    DBUS_PROPS_IFACE,
+                    "PropertiesChanged",
+                    path,
+                    None,
+                    Gio.DBusSignalFlags.NONE,
+                    self.on_properties_changed,
+                )
+            )
+        self.watch_id = Gio.bus_watch_name_on_connection(
+            self.connection,
+            UPOWER_NAME,
+            Gio.BusNameWatcherFlags.NONE,
+            self.on_name_appeared,
+            self.on_name_vanished,
+        )
+        if not self.sync():
+            self.schedule_retry()
 
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    last_error = None
-    while True:
-        try:
-            publish()
-            last_error = None
-        except Exception as error:
-            if str(error) != last_error:
-                LOG.warning("vpower update unavailable: %s", error)
-                last_error = str(error)
-        time.sleep(2)
+    ensure_gi()
+    loop = GLib.MainLoop()
+    connection = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    publisher = VpowerPublisher(connection=connection, root=ROOT)
+    publisher.start()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, loop.quit)
+    loop.run()
 
 
 if __name__ == "__main__":
