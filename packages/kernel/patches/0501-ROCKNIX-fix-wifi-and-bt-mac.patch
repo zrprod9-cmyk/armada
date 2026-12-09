@@ -10,7 +10,7 @@ Subject: [PATCH] drivers: use soc serial for wifi and bluetooth
  3 files changed, 209 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
-index dfbbac92242a..dbe838040a67 100644
+index 9d9868d..cd39fa2 100755
 --- a/drivers/bluetooth/btqca.c
 +++ b/drivers/bluetooth/btqca.c
 @@ -13,6 +13,78 @@
@@ -92,7 +92,7 @@ index dfbbac92242a..dbe838040a67 100644
  int qca_read_soc_version(struct hci_dev *hdev, struct qca_btsoc_version *ver,
  			 enum qca_btsoc_type soc_type)
  {
-@@ -668,7 +740,7 @@ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+@@ -699,7 +771,7 @@ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
  }
  EXPORT_SYMBOL_GPL(qca_set_bdaddr_rome);
  
@@ -101,7 +101,7 @@ index dfbbac92242a..dbe838040a67 100644
  {
  	struct hci_rp_read_bd_addr *bda;
  	struct sk_buff *skb;
-@@ -739,6 +811,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+@@ -775,6 +847,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
  	u8 rom_ver = 0;
  	u32 soc_ver;
  	u16 boardid = 0;
@@ -109,36 +109,30 @@ index dfbbac92242a..dbe838040a67 100644
  
  	bt_dev_dbg(hdev, "QCA setup on UART");
  
-@@ -918,9 +991,30 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+@@ -1021,9 +1094,23 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
  		break;
  	}
  
 -	err = qca_check_bdaddr(hdev, &config);
 -	if (err)
-+	/* Generate BD_ADDR from qcom_serial_number */
+-		return err;
++	/* Generate BD_ADDR from qcom_serial_number; fall back to NVM if missing/short. */
 +	err = generate_bdaddr_from_serial(hdev, &generated_bdaddr);
-+	if (err) {
-+		bt_dev_err(hdev, "Failed to generate BD_ADDR from serial number");
-+		return err;
++	if (!err) {
++		err = qca_set_bdaddr(hdev, &generated_bdaddr);
++		if (err) {
++			bt_dev_err(hdev, "Failed to set the generated BD_ADDR from serial number");
++			return err;
++		}
++		bacpy(&hdev->public_addr, &generated_bdaddr);
++		bacpy(&hdev->bdaddr, &generated_bdaddr);
++		bt_dev_info(hdev, "BD_ADDR set to %pMR", &hdev->public_addr);
++	} else {
++		bt_dev_warn(hdev, "Using NVM BD_ADDR (serial fallback: %d)", err);
++		err = qca_check_bdaddr(hdev, &config);
++		if (err)
++			return err;
 +	}
-+
-+	/* Set the generated BD_ADDR */
-+	err = qca_set_bdaddr(hdev, &generated_bdaddr);
-+	if (err) {
-+		bt_dev_err(hdev, "Failed to set the generated BD_ADDR from serial number");
- 		return err;
-+	}
-+
-+	/* Update hdev->public_addr and hdev->bdaddr */
-+	bacpy(&hdev->public_addr, &generated_bdaddr);
-+	bacpy(&hdev->bdaddr, &generated_bdaddr);
-+	bt_dev_info(hdev, "BD_ADDR set to %pMR", &hdev->public_addr);
-+
-+
-+	/* Disable reading BD_ADDR from NVM */
-+	//err = qca_check_bdaddr(hdev, &config);
-+	//if (err)
-+	//	return err;
  
  	bt_dev_info(hdev, "QCA setup on UART is completed");
  
