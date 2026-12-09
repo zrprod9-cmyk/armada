@@ -7,11 +7,13 @@ Before=display-manager.service
 Type=dbus
 BusName=org.armada.Power
 NotifyAccess=main
+OOMScoreAdjust=-500
+MemorySwapMax=0
 ExecStart=/usr/libexec/armada/armada-powerd
 ExecStopPost=/usr/libexec/armada/armada-powerd --fan-safe
 Restart=always
 RestartSec=1
-WatchdogSec=15
+WatchdogSec=30
 
 [Install]
 WantedBy=multi-user.target
