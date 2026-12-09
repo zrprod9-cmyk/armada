@@ -569,10 +569,14 @@ class ArmadaPower:
     def enforce_scheduler(self, values):
         desired = values.get("scheduler", "eevdf")
         domain = values.get("schedulerDomain") or []
-        if desired == "cosmos" and domain:
-            spec = ("cosmos", armada_perf.format_cpulist(domain))
-        elif desired in ("cosmos", "lavd"):
-            spec = (desired, "")
+        if desired == "cosmos":
+            spec = ("cosmos", armada_perf.format_cpulist(domain) if domain else "")
+        elif desired == "lavd":
+            lavd_mode = {
+                "performance": "--performance",
+                "eco": "--powersave",
+            }.get(getattr(self, "profile", "balanced"), "--autopilot")
+            spec = ("lavd", lavd_mode)
         else:
             spec = None
         if self.scx_child and self.scx_child.poll() is not None:
@@ -601,10 +605,12 @@ class ArmadaPower:
                       f"{spec[0]} unavailable", file=sys.stderr)
             return
         command = [binary]
-        if spec[0] == "cosmos" and spec[1]:
-            command += ["--primary-domain", spec[1]]
+        if spec[0] == "cosmos":
+            command += ["-P", "-c", "70", "-p", "100"]
+            if spec[1]:
+                command += ["--primary-domain", spec[1]]
         elif spec[0] == "lavd":
-            command += ["--pinned-slice-us", "500", "--dd-max-wait-us", "0"]
+            command += [spec[1], "--pinned-slice-us", "500", "--dd-max-wait-us", "0"]
         try:
             self.scx_child = subprocess.Popen(
                 command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
