@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - staging
+      - custom-rp6
   workflow_dispatch:
 
 env:
@@ -88,6 +89,7 @@ jobs:
           [ -z "$need" ] || { sudo apt-get update && sudo apt-get install -y $need; }
 
       - name: Check signing key
+        if: github.event.repository.fork != true
         run: |
           if [ -z "${{ secrets.SIGNING_SECRET }}" ]; then
             echo "::error::SIGNING_SECRET is not set — refusing to publish an unsigned image (devices verify ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }})."
@@ -171,6 +173,9 @@ jobs:
           set -euxo pipefail
           buildah info --storage-opt=overlay.mount_program= |
             jq -e '.store.GraphStatus["Native Overlay Diff"] == "true"'
+
+      - name: Log in to GHCR for package pulls
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | buildah login -u "${{ github.actor }}" --password-stdin ghcr.io
 
       - name: Build container image
         id: build_image
@@ -260,7 +265,7 @@ jobs:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
 
       - name: Publish channel tags
-        if: env.HAVE_SIGNING_SECRET == 'true'
+        if: env.HAVE_SIGNING_SECRET == 'true' || github.event.repository.fork == true
         run: |
           set -euo pipefail
           IMAGE_FULL="${IMAGE_REGISTRY}/${IMAGE_NAME}"

@@ -1,0 +1,82 @@
+name: Build Custom Proton
+on:
+  push:
+    branches:
+      - custom-rp6
+    paths:
+      - packages/armada-proton/**
+      - packages/build-local.sh
+      - .github/workflows/build-custom-proton.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-custom-proton-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Armada Proton (Custom)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install container tools
+        run: |
+          set -euxo pipefail
+          need=""
+          command -v podman >/dev/null || need="$need podman"
+          command -v runc >/dev/null || need="$need runc"
+          [ -z "$need" ] || { sudo apt-get update && sudo apt-get install -y $need; }
+          mkdir -p ~/.config/containers
+          printf '[engine]\nruntime = "runc"\n' > ~/.config/containers/containers.conf
+
+      - name: Free disk space
+        run: |
+          set -euxo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          df -h /
+          [ "$(df --output=avail -BG / | tail -n1 | tr -dc 0-9)" -ge 32 ] || { echo "::error::Not enough free disk to build Proton."; exit 1; }
+
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@3edfce9056124e459a23f683a21433670d47daca # v4.2.3
+        with:
+          path: packages/armada-proton/.ccache
+          key: ccache-custom-proton-${{ runner.arch }}-${{ hashFiles('packages/armada-proton/**') }}
+          restore-keys: ccache-custom-proton-${{ runner.arch }}-
+
+      - name: Build
+        timeout-minutes: 270
+        run: packages/build-local.sh armada-proton
+
+      - name: Save ccache
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-primary-key != '' && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@3edfce9056124e459a23f683a21433670d47daca # v4.2.3
+        with:
+          path: packages/armada-proton/.ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Package & Publish to custom-proton release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out=packages/armada-proton/out
+          cp "${out}/release-notes.md" release-notes.md
+          (cd "${out}" && tar --owner=0 --group=0 --numeric-owner -cf - armada-proton | gzip -9 >armada-proton.tar.gz && sha256sum armada-proton.tar.gz >armada-proton.tar.gz.sha256)
+          mkdir -p dist
+          mv "${out}/armada-proton.tar.gz" "${out}/armada-proton.tar.gz.sha256" dist/
+          title="Armada Proton Custom (${GITHUB_SHA::7})"
+          if gh release view custom-proton --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload custom-proton dist/* --clobber --repo "${{ github.repository }}"
+            gh release edit custom-proton --title "${title}" --notes-file release-notes.md --repo "${{ github.repository }}"
+          else
+            gh release create custom-proton dist/* --prerelease --title "${title}" --notes-file release-notes.md --repo "${{ github.repository }}"
+          fi
