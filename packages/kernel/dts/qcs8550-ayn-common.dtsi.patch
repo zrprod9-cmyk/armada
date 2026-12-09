@@ -53,12 +53,12 @@ Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn: enable SDHCI capabilities and ru
  		enable-gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
  		pinctrl-0 = <&mcu_en_active>;
  		pinctrl-names = "default";
-@@ -1765,3 +1763,18 @@
+@@ -1765,3 +1763,32 @@
  &xo_board {
  	clock-frequency = <76800000>;
  };
 +
-+/* The codec keeps these rails enabled through s2idle; idle them in LPM */
++/* The codec and UFS keep these rails and parent SMPS enabled through s2idle; idle them in LPM */
 +&vreg_l15b_1p8 {
 +	regulator-state-mem {
 +		regulator-on-in-suspend;
@@ -67,6 +67,20 @@ Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn: enable SDHCI capabilities and ru
 +};
 +
 +&vreg_bob1 {
++	regulator-state-mem {
++		regulator-on-in-suspend;
++		regulator-mode = <RPMH_REGULATOR_MODE_LPM>;
++	};
++};
++
++&vreg_s6g_1p8 {
++	regulator-state-mem {
++		regulator-on-in-suspend;
++		regulator-mode = <RPMH_REGULATOR_MODE_LPM>;
++	};
++};
++
++&vreg_s4g_1p3 {
 +	regulator-state-mem {
 +		regulator-on-in-suspend;
 +		regulator-mode = <RPMH_REGULATOR_MODE_LPM>;
