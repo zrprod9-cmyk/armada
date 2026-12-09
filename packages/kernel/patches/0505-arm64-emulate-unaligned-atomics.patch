@@ -9,20 +9,22 @@ Port the integration points to Linux 7.2.3 after the compat-input patch.
 
 ---
 diff --git a/arch/arm64/include/asm/exception.h b/arch/arm64/include/asm/exception.h
+index a2da3cb..31b574e 100755
 --- a/arch/arm64/include/asm/exception.h
 +++ b/arch/arm64/include/asm/exception.h
-@@ -82,6 +82,7 @@
+@@ -82,6 +82,7 @@ void do_sp_pc_abort(unsigned long addr, unsigned long esr, struct pt_regs *regs)
  void bad_el0_sync(struct pt_regs *regs, int reason, unsigned long esr);
  void do_el0_cp15(unsigned long esr, struct pt_regs *regs);
  int do_compat_alignment_fixup(unsigned long addr, struct pt_regs *regs);
-+int do_unaligned_atomic_fixup(struct pt_regs *regs, u64 *fault_addr);
++int do_unaligned_atomic_fixup(struct pt_regs *regs, u64 *fault_addr, bool *is_write);
  void do_el0_svc(struct pt_regs *regs);
  void do_el0_svc_compat(struct pt_regs *regs);
  void do_el0_fpac(struct pt_regs *regs, unsigned long esr);
 diff --git a/arch/arm64/include/asm/processor.h b/arch/arm64/include/asm/processor.h
+index 6dfbcac..5eb7ad4 100755
 --- a/arch/arm64/include/asm/processor.h
 +++ b/arch/arm64/include/asm/processor.h
-@@ -445,5 +445,8 @@
+@@ -445,5 +445,8 @@ int set_tsc_mode(unsigned int val);
  #define GET_TSC_CTL(adr)        get_tsc_mode((adr))
  #define SET_TSC_CTL(val)        set_tsc_mode((val))
  
@@ -32,9 +34,10 @@ diff --git a/arch/arm64/include/asm/processor.h b/arch/arm64/include/asm/process
  #endif /* __ASSEMBLER__ */
  #endif /* __ASM_PROCESSOR_H */
 diff --git a/arch/arm64/include/asm/thread_info.h b/arch/arm64/include/asm/thread_info.h
+index 5d7fe3e..5234694 100755
 --- a/arch/arm64/include/asm/thread_info.h
 +++ b/arch/arm64/include/asm/thread_info.h
-@@ -89,6 +89,10 @@
+@@ -89,6 +89,10 @@ void arch_setup_new_exec(void);
  #define TIF_TSC_SIGSEGV		30	/* SIGSEGV on counter-timer access */
  #define TIF_LAZY_MMU_PENDING	31	/* Ops pending for lazy mmu mode exit */
  
@@ -46,9 +49,10 @@ diff --git a/arch/arm64/include/asm/thread_info.h b/arch/arm64/include/asm/threa
  #define _TIF_NEED_RESCHED	(1 << TIF_NEED_RESCHED)
  #define _TIF_NEED_RESCHED_LAZY	(1 << TIF_NEED_RESCHED_LAZY)
 diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index d2690c3..4b8e24f 100755
 --- a/arch/arm64/kernel/Makefile
 +++ b/arch/arm64/kernel/Makefile
-@@ -34,7 +34,7 @@
+@@ -34,7 +34,7 @@ obj-y			:= debug-monitors.o entry.o irq.o fpsimd.o		\
  			   cpufeature.o alternative.o cacheinfo.o		\
  			   smp.o smp_spin_table.o topology.o smccc-call.o	\
  			   syscall.o proton-pack.o idle.o patching.o pi/	\
@@ -58,9 +62,10 @@ diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
  obj-$(CONFIG_COMPAT)			+= sys32.o signal32.o			\
  					   sys_compat.o
 diff --git a/arch/arm64/kernel/process.c b/arch/arm64/kernel/process.c
+index 581f80e..7a01b74 100755
 --- a/arch/arm64/kernel/process.c
 +++ b/arch/arm64/kernel/process.c
-@@ -1003,3 +1003,15 @@
+@@ -1003,3 +1003,15 @@ int set_tsc_mode(unsigned int val)
  
  	return do_set_tsc_mode(val);
  }
@@ -78,9 +83,10 @@ diff --git a/arch/arm64/kernel/process.c b/arch/arm64/kernel/process.c
 +}
 diff --git a/arch/arm64/kernel/unaligned_atomic.c b/arch/arm64/kernel/unaligned_atomic.c
 new file mode 100644
+index 0000000..ba8ca68
 --- /dev/null
 +++ b/arch/arm64/kernel/unaligned_atomic.c
-@@ -0,0 +1,2056 @@
+@@ -0,0 +1,2059 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
 +#include <linux/compiler.h>
@@ -2027,7 +2033,8 @@ new file mode 100644
 +}
 +
 +
-+int do_unaligned_atomic_fixup(struct pt_regs* regs, u64* fault_addr) {
++int do_unaligned_atomic_fixup(struct pt_regs* regs, u64* fault_addr, bool* is_write) {
++  *is_write = true;
 +  u32* PC = (u32*)regs->pc;
 +  u64* GPRs = (u64*)regs->regs;
 +  u32 Instr;
@@ -2054,9 +2061,10 @@ new file mode 100644
 +        LDR |= AddrReg << 5;
 +        LDR |= DataReg;
 +        StoreRelease32(LDR, PatchAddr);
-+        flush_icache_range(PatchAddr, PatchAddr + 8);
++        caches_clean_inval_user_pou(PatchAddr, PatchAddr + 8);
 +      }
 +    }
++    *is_write = false;
 +    fi = HandleAtomicLoad(Instr, GPRs, 0);
 +  } else if ((Instr & LDAXR_MASK) == STLR_INST ||
 +             (backpatch && (Instr & LDSTREGISTER_MASK) == STR_INST)) { // STLR*
@@ -2070,7 +2078,7 @@ new file mode 100644
 +        STR |= AddrReg << 5;
 +        STR |= DataReg;
 +        StoreRelease32(STR, PatchAddr + 4);
-+        flush_icache_range(PatchAddr, PatchAddr + 8);
++        caches_clean_inval_user_pou(PatchAddr, PatchAddr + 8);
 +      }
 +    }
 +    fi = HandleAtomicStore(Instr, GPRs, 0);
@@ -2087,11 +2095,12 @@ new file mode 100644
 +        LDUR |= DataReg;
 +        LDUR |= Instr & (0b111111111 << 12);
 +        StoreRelease32(LDUR, PatchAddr);
-+        flush_icache_range(PatchAddr, PatchAddr + 8);
++        caches_clean_inval_user_pou(PatchAddr, PatchAddr + 8);
 +      }
 +    }
 +    // Extract the 9-bit offset from the instruction
 +    s32 Offset = (s32)(Instr) << 11 >> 23;
++    *is_write = false;
 +    fi = HandleAtomicLoad(Instr, GPRs, Offset);
 +  } else if ((Instr & RCPC2_MASK) == STLUR_INST ||
 +             (backpatch && (Instr & LDSTUNSCALED_MASK) == STUR_INST)) { // STLUR*
@@ -2106,7 +2115,7 @@ new file mode 100644
 +        STUR |= DataReg;
 +        STUR |= Instr & (0b111111111 << 12);
 +        StoreRelease32(STUR, PatchAddr + 4);
-+        flush_icache_range(PatchAddr, PatchAddr + 8);
++        caches_clean_inval_user_pou(PatchAddr, PatchAddr + 8);
 +      }
 +    }
 +    // Extract the 9-bit offset from the instruction
@@ -2138,28 +2147,34 @@ new file mode 100644
 +  return 0;
 +}
 diff --git a/arch/arm64/mm/fault.c b/arch/arm64/mm/fault.c
+index 75c3e46..c34306a 100755
 --- a/arch/arm64/mm/fault.c
 +++ b/arch/arm64/mm/fault.c
-@@ -854,6 +854,15 @@
+@@ -858,6 +858,19 @@ static int do_alignment_fault(unsigned long far, unsigned long esr,
  	if (IS_ENABLED(CONFIG_COMPAT_ALIGNMENT_FIXUPS) &&
  	    compat_user_mode(regs))
  		return do_compat_alignment_fixup(far, regs);
 +
 +	if (user_mode(regs) && test_thread_flag(TIF_UNALIGN_ATOMIC_EMULATE)) {
 +		u64 page_fault_address;
-+		int ret = do_unaligned_atomic_fixup(regs, &page_fault_address);
++		bool is_write = true;
++		int ret = do_unaligned_atomic_fixup(regs, &page_fault_address, &is_write);
 +		if (!ret)
 +			return 0;
 +		else if (ret == -EFAULT)
-+			return do_translation_fault(page_fault_address, ESR_ELx_FSC_FAULT | ESR_ELx_WNR, regs);
++			return do_translation_fault(page_fault_address,
++						    is_write ? (ESR_ELx_FSC_FAULT | ESR_ELx_WNR)
++							     : ESR_ELx_FSC_FAULT,
++						    regs);
 +	}
  	do_bad_area(far, esr, regs);
  	return 0;
  }
 diff --git a/include/uapi/linux/prctl.h b/include/uapi/linux/prctl.h
+index 55ca31b..21171af 100755
 --- a/include/uapi/linux/prctl.h
 +++ b/include/uapi/linux/prctl.h
-@@ -421,4 +421,9 @@
+@@ -421,4 +421,9 @@ struct prctl_mm_map {
  # define PR_SET_COMPAT_INPUT_DISABLE  0
  # define PR_SET_COMPAT_INPUT_ENABLE   1
  
@@ -2170,6 +2185,7 @@ diff --git a/include/uapi/linux/prctl.h b/include/uapi/linux/prctl.h
 +
  #endif /* _LINUX_PRCTL_H */
 diff --git a/kernel/sys.c b/kernel/sys.c
+index 9250871..e30d23a 100755
 --- a/kernel/sys.c
 +++ b/kernel/sys.c
 @@ -158,7 +158,9 @@
@@ -2183,7 +2199,7 @@ diff --git a/kernel/sys.c b/kernel/sys.c
  /*
   * this is where the system-wide overflow UID and GID are defined, for
   * architectures that now have 32-bit UID/GID but didn't in the past
-@@ -2922,6 +2924,9 @@
+@@ -2922,6 +2924,9 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
  		else
  			return -EINVAL;
  		break;
