@@ -61,6 +61,9 @@ grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' tests.log
 
 %install
 make install PREFIX=%{buildroot}%{_prefix}
+# iio_trig_hrtimer is not built by the Armada kernel.
+rm -f %{buildroot}%{_prefix}/lib/modules-load.d/inputplumber-hrtimer.conf
+rmdir --ignore-fail-on-non-empty %{buildroot}%{_prefix}/lib/modules-load.d
 
 %post
 %systemd_post inputplumber.service
@@ -80,7 +83,6 @@ make install PREFIX=%{buildroot}%{_prefix}
 %{_datadir}/polkit-1/rules.d/%{dbusname}.rules
 %{_prefix}/lib/systemd/system/inputplumber.service
 %{_prefix}/lib/systemd/system/inputplumber-suspend.service
-%{_prefix}/lib/modules-load.d/inputplumber-hrtimer.conf
 %{_prefix}/lib/udev/hwdb.d/*.hwdb
 %{_prefix}/lib/udev/rules.d/*.rules
 %dir %{_datadir}/inputplumber
