@@ -1,7 +1,7 @@
 # Needs ARMADA_MARCH.
 # Turnip-only builds that also load inside Flatpak runtimes, which have neither
 # libdisplay-info (direct-display EDID parsing) nor SPIRV-Tools (SPIR-V dumps).
-turnip_meson=(--buildtype release --prefix /usr
+turnip_meson=(--buildtype release --prefix /usr -Db_lto=true
     -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=msm
     -Dplatforms=x11,wayland -Dglx=disabled -Degl=disabled -Dgbm=disabled
     -Dopengl=false -Dllvm=disabled -Ddisplay-info=disabled -Dspirv-tools=disabled)
@@ -27,7 +27,7 @@ objdump -T /usr/lib64/libm.so.6 | awk -v max="${flatpak_glibc#GLIBC_2.}" '
             if (newest[s] > max && s in best)
                 printf "__asm__(\".symver %s,%s@GLIBC_2.%d\");\n", s, s, best[s]
     }' | sort >"${flatpak_pins}"
-FLATPAK_CFLAGS="-O2 ${ARMADA_MARCH} -include ${flatpak_pins}"
+FLATPAK_CFLAGS="${ARMADA_MARCH} -include ${flatpak_pins}"
 check_flatpak_portable() {
     local lib limit newest
     for lib in "$@"; do

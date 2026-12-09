@@ -33,7 +33,7 @@ done
 source /src/mesa/turnip-flatpak.sh
 TOOLCHAIN_ID="${BUILDER_IMAGE} ${ARMADA_MARCH}"
 source_id=$(/src/mesa/turnip-build-id.sh source - "${SOURCE_SHA256}" "${patches[@]}")
-build_id=$(/src/mesa/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID} -O2 ${turnip_meson[*]}" "${source_id}")
+build_id=$(/src/mesa/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID} -O3 ${turnip_meson[*]}" "${source_id}")
 CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" \
     meson setup "${src}/build" "${src}" "${turnip_meson[@]}" -Dtu-build-id="${build_id}"
 ninja -C "${src}/build"

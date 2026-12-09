@@ -143,7 +143,7 @@ build_ids="${stable_id}"
 source /work/turnip-flatpak.sh
 build_turnip() {
     local id=$1 src=$2 source_id=$3 out=/work/out/turnip/$1 variant_id lib icd
-    variant_id=$(/work/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID} -O2 ${turnip_meson[*]}" "${source_id}")
+    variant_id=$(/work/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID} -O3 ${turnip_meson[*]}" "${source_id}")
     build_ids+=$'\n'"${variant_id}"
     CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" \
         meson setup "$src/build" "$src" "${turnip_meson[@]}" -Dtu-build-id="${variant_id}"
