@@ -1,0 +1,162 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] drm: cache validated plane LUT atomic test on steady scanout
+
+On msm DPU platforms (drm->bPlaneLuts), drm_prepare_liftoff() calls
+drm_set_plane_luts() on every direct-scanout frame, which issues a
+synchronous DRM_MODE_ATOMIC_TEST_ONLY ioctl right before the real atomic
+commit runs the exact same atomic_check path in the kernel.
+
+Still populate all plane COLOR_PIPELINE/IGC/3D-LUT properties on drm->req
+each frame (and return -EAGAIN whenever LUT blobs are not ready yet), but
+reuse the previous passing TEST_ONLY validation whenever non-modeset scanout
+layers, liftoff plane assignments, CRTC, color_mgmt_serial, and
+auto_hdr_lut_serial match the cached state. Any modeset, refresh, rollback,
+connector/CRTC change, lease/teardown, or commit/test failure invalidates
+the cache cleanly.
+---
+diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
+--- a/src/Backends/DRMBackend.cpp
++++ b/src/Backends/DRMBackend.cpp
+@@ -1028,6 +1028,8 @@ void flip_handler_thread_run(void)
+ 
+ static bool refresh_state( drm_t *drm )
+ {
++	drm_invalidate_plane_luts_test_cache();
++
+ 	drmModeRes *pResources = drmModeGetResources( drm->fd );
+ 	if ( pResources == nullptr )
+ 	{
+@@ -2421,6 +2423,8 @@ void drm_sleep_screen( gamescope::GamescopeScreenType eType, bool bSleep )
+ 
+ void finish_drm(struct drm_t *drm)
+ {
++	drm_invalidate_plane_luts_test_cache();
++
+ 	// Shut down the lease socket thread before revoking the lease
+ 	if ( drm->bLeaseThreadRunning.load() )
+ 	{
+@@ -2832,6 +2836,22 @@ struct LiftoffStateCacheEntryKasher
+ 
+ std::unordered_set<LiftoffStateCacheEntry, LiftoffStateCacheEntryKasher> g_LiftoffStateCache;
+ 
++struct PlaneLutsTestCache_t
++{
++	bool valid = false;
++	struct drm_t *drm = nullptr;
++	gamescope::CDRMCRTC *pCRTC = nullptr;
++	LiftoffStateCacheEntry entry{};
++	std::array<uint32_t, k_nMaxLayers> layerPlaneIds{};
++	uint32_t color_mgmt_serial = 0;
++	uint32_t auto_hdr_lut_serial = 0;
++} g_PlaneLutsTestCache;
++
++static void drm_invalidate_plane_luts_test_cache()
++{
++	g_PlaneLutsTestCache.valid = false;
++}
++
+ static inline amdgpu_transfer_function colorspace_to_plane_degamma_tf(GamescopeAppTextureColorspace colorspace)
+ {
+ 	switch ( colorspace )
+@@ -2931,8 +2951,15 @@ static bool drm_layer_uses_auto_hdr_luts( const drm_t *drm, const FrameInfo_t::L
+ 
+ // liftoff cannot place per-plane colorop properties, so after it picks the planes each
+ // one gets the tables of its layer's EOTF and the finished request is tested once more.
+-static int drm_set_plane_luts( struct drm_t *drm, const FrameInfo_t *frameInfo )
++static int drm_set_plane_luts( struct drm_t *drm, const FrameInfo_t *frameInfo, const LiftoffStateCacheEntry *pStateEntry, bool bNeedsModeset )
+ {
++	std::array<uint32_t, k_nMaxLayers> layerPlaneIds{};
++	for ( int i = 0; i < frameInfo->layers.count(); i++ )
++	{
++		struct liftoff_plane *pLoPlane = liftoff_layer_get_plane( drm->lo_layers[ i ] );
++		layerPlaneIds[ i ] = pLoPlane ? liftoff_plane_get_id( pLoPlane ) : 0;
++	}
++
+ 	for ( std::unique_ptr< gamescope::CDRMPlane > &pPlane : drm->planes )
+ 	{
+ 		if ( !pPlane->GetLutPipeline() )
+@@ -2968,8 +2995,39 @@ static int drm_set_plane_luts( struct drm_t *drm, const FrameInfo_t *frameInfo )
+ 		props.LUT3D_BYPASS->SetPendingValue( drm->req, 0, false );
+ 	}
+ 
+-	return drmModeAtomicCommit( drm->fd, drm->req,
++	// Steady scanout frames keep identical layer geometry, plane assignments, and
++	// LUT serials; reuse the last passing TEST_ONLY result instead of double-checking
++	// every frame in the kernel. Still populate properties on drm->req above.
++	const bool bCanUseCache = pStateEntry && !bNeedsModeset && !( drm->flags & DRM_MODE_ATOMIC_ALLOW_MODESET );
++	if ( bCanUseCache &&
++		 g_PlaneLutsTestCache.valid &&
++		 g_PlaneLutsTestCache.drm == drm &&
++		 g_PlaneLutsTestCache.pCRTC == drm->pCRTC &&
++		 g_PlaneLutsTestCache.entry == *pStateEntry &&
++		 g_PlaneLutsTestCache.layerPlaneIds == layerPlaneIds &&
++		 g_PlaneLutsTestCache.color_mgmt_serial == drm->pending.color_mgmt_serial &&
++		 g_PlaneLutsTestCache.auto_hdr_lut_serial == drm->pending.auto_hdr_lut_serial )
++	{
++		return 0;
++	}
++
++	int ret = drmModeAtomicCommit( drm->fd, drm->req,
+ 		( drm->flags & ~DRM_MODE_PAGE_FLIP_EVENT ) | DRM_MODE_ATOMIC_TEST_ONLY, nullptr );
++	if ( ret == 0 && bCanUseCache )
++	{
++		g_PlaneLutsTestCache.valid = true;
++		g_PlaneLutsTestCache.drm = drm;
++		g_PlaneLutsTestCache.pCRTC = drm->pCRTC;
++		g_PlaneLutsTestCache.entry = *pStateEntry;
++		g_PlaneLutsTestCache.layerPlaneIds = layerPlaneIds;
++		g_PlaneLutsTestCache.color_mgmt_serial = drm->pending.color_mgmt_serial;
++		g_PlaneLutsTestCache.auto_hdr_lut_serial = drm->pending.auto_hdr_lut_serial;
++	}
++	else
++	{
++		drm_invalidate_plane_luts_test_cache();
++	}
++	return ret;
+ }
+ 
+ LiftoffStateCacheEntry FrameInfoToLiftoffStateCacheEntry( struct drm_t *drm, const FrameInfo_t *frameInfo )
+@@ -3792,7 +3850,10 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
+ 	// move to another CRTC or whatever which might have differing caps.
+ 	// (same with different modes)
+ 	if (needs_modeset)
++	{
+ 		g_LiftoffStateCache.clear();
++		drm_invalidate_plane_luts_test_cache();
++	}
+ 
+ 	if (is_liftoff_caching_enabled())
+ 	{
+@@ -4086,7 +4147,7 @@ drm_prepare_liftoff( struct drm_t *drm, const struct FrameInfo_t *frameInfo, boo
+ 	}
+ 
+ 	if ( ret == 0 && drm->bPlaneLuts )
+-		ret = drm_set_plane_luts( drm, frameInfo );
++		ret = drm_set_plane_luts( drm, frameInfo, &entry, needs_modeset );
+ 
+ 	// If we aren't modesetting and we got -EINVAL, that means that we
+ 	// probably can't do this layout, so add it to our state cache so we don't
+@@ -4109,6 +4170,7 @@ bool g_bForceAsyncFlips = false;
+ 
+ void drm_rollback( struct drm_t *drm )
+ {
++	drm_invalidate_plane_luts_test_cache();
+ 	drm->pending = drm->current;
+ 
+ 	for ( std::unique_ptr< gamescope::CDRMCRTC > &pCRTC : drm->crtcs )
+@@ -4536,6 +4598,7 @@ bool drm_set_connector( struct drm_t *drm, gamescope::CDRMConnector *conn )
+ 
+ static void drm_unset_connector( struct drm_t *drm )
+ {
++	drm_invalidate_plane_luts_test_cache();
+ 	drm->pCRTC = nullptr;
+ 	drm->pPrimaryPlane = nullptr;
+ 
+@@ -4728,6 +4791,7 @@ void drm_set_orientation( struct drm_t *drm, bool isRotated)
+ int g_nDynamicRefreshHz = 0;
+ static void drm_unset_mode( struct drm_t *drm, bool force )
+ {
++	drm_invalidate_plane_luts_test_cache();
+ 	drm->pending.mode_id = 0;
+ 	drm->needs_modeset = true;
+ 
