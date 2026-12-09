@@ -55,6 +55,10 @@ for patch in /src/mesa/patches/*.patch "${HERE}"/patches/*.patch; do
     patch -p1 --fuzz=0 <"$patch"
 done
 
+source /src/toolchain.env
+march_meson=$(printf "'%s', " ${ARMADA_MARCH})
+march_meson=${march_meson%, }
+
 TOOL=/tmp/android-ndk-${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin
 cat >/tmp/cross-android <<EOF
 [binaries]
@@ -66,7 +70,8 @@ c_ld = 'lld'
 cpp_ld = 'lld'
 
 [built-in options]
-cpp_args = ['-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
+c_args = [${march_meson}]
+cpp_args = [${march_meson}, '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
 cpp_link_args = ['-static-libstdc++']
 
 [host_machine]
@@ -81,6 +86,8 @@ EOF
 meson setup build-android \
     --cross-file /tmp/cross-android \
     --buildtype release \
+    -Db_lto=true \
+    -Db_lto_mode=thin \
     -Dplatforms=android \
     -Dplatform-sdk-version=${ANDROID_API} \
     -Dandroid-stub=true \
