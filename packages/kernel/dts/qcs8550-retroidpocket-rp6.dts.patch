@@ -1,14 +1,15 @@
 From: Armada <noreply@armada.local>
-Subject: [PATCH] arm64: dts: qcom: rp6: use device-specific audio firmware and LRA haptics
+Subject: [PATCH] arm64: dts: qcom: rp6: use device-specific audio firmware, LRA haptics, and ts_s pinctrl
 
+---
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts
+index 77ae366..229c7a7 100755
 --- a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts
 +++ b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts
-@@ -129,6 +129,54 @@
- 
- &gamepad {
+@@ -131,6 +131,54 @@
  	axis-range = <1024>;
-+};
-+
+ };
+ 
 +&pm8550b_hv_haptics {
 +	/*
 +	 * The RP6 has an LRA (~170 Hz), not an ERM. Driving it as an ERM feeds it
@@ -55,9 +56,22 @@ Subject: [PATCH] arm64: dts: qcom: rp6: use device-specific audio firmware and L
 +		qcom,wf-vmax-mv = <1300>;
 +		qcom,wf-auto-res-disable;
 +	};
- };
- 
++};
++
  &{/gpio-keys} {
+ 	pinctrl-0 = <&volume_up_n>, <&paddle_keys_default>;
+ 
+@@ -362,8 +410,8 @@
+ 		vcc-supply = <&ts_avdd_3v0>;
+ 		iovcc-supply = <&ts_vddio_1v8>;
+ 
+-		pinctrl-0 = <&ts_p_rst_default &ts_p_int_default>;
+-		pinctrl-1 = <&ts_p_rst_sleep &ts_p_int_sleep>;
++		pinctrl-0 = <&ts_s_rst_default &ts_s_int_default>;
++		pinctrl-1 = <&ts_s_rst_sleep &ts_s_int_sleep>;
+ 		pinctrl-names = "default", "sleep";
+ 
+ 		touchscreen-size-x = <1080>;
 @@ -377,15 +425,19 @@
  };
  
@@ -77,8 +91,8 @@ Subject: [PATCH] arm64: dts: qcom: rp6: use device-specific audio firmware and L
  &spk_amp_r {
 -	firmware-name = "qcom/sm8550/ayn/odin2/aw883xx_acf.bin";
 +	firmware-name = "qcom/sm8550/retroidpocket/rp6/aw883xx_acf.bin";
- };
++};
 +
 +&wcd938x {
 +	qcom,ground-jack-type-normally-closed;
-+};
+ };
