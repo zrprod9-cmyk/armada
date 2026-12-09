@@ -1003,8 +1003,8 @@ sm8250_env = {"ARMADA_SOC_CLASS": "SM8250", "ARMADA_GPU_STOCK_MAX_MHZ": "587"}
 load_limits(env=sm8250_env)
 check("SM8250 eco large caps",
       cpu_caps("eco") == {"policy0": 1708800, "policy4": 1478400, "policy7": 1862400})
-check("SM8250 balanced medium caps",
-      cpu_caps("balanced") == {"policy0": 1804800, "policy4": 1862400, "policy7": 2073600})
+check("SM8250 balanced small caps",
+      cpu_caps("balanced") == {"policy0": 1804800, "policy4": 2246400, "policy7": 2073600})
 check("SM8250 performance caps are tops",
       cpu_caps("performance") == {"policy0": 1804800, "policy4": 2419200, "policy7": 3091200})
 load_limits("[profile.eco]\ncpu_max=0.65\n", env=sm8250_env)
@@ -1023,8 +1023,8 @@ sm8550_env = {"ARMADA_SOC_CLASS": "SM8550"}
 load_limits(env=sm8550_env)
 check("SM8550 eco large caps",
       cpu_caps("eco") == {"policy0": 1420800, "policy3": 1612800, "policy7": 1785600})
-check("SM8550 balanced medium caps",
-      cpu_caps("balanced") == {"policy0": 1420800, "policy3": 1804800, "policy7": 1785600})
+check("SM8550 balanced small caps",
+      cpu_caps("balanced") == {"policy0": 1612800, "policy3": 2419200, "policy7": 1785600})
 check("SM8550 performance caps are tops",
       cpu_caps("performance") == {"policy0": 1804800, "policy3": 2419200, "policy7": 2841600})
 load_limits("[profile.eco]\ncpu_underclock=none\n", env=sm8550_env)
@@ -1801,13 +1801,13 @@ check("plugin resolves unknown class eco CPU caps from ratio",
 check("plugin resolves SM8250 eco CPU caps from table",
       policy_caps(factory8250["profiles"]["eco"], (0, 4, 7)) == (1708800, 1478400, 1862400))
 check("plugin resolves SM8250 balanced CPU caps from table",
-      policy_caps(factory8250["profiles"]["balanced"], (0, 4, 7)) == (1804800, 1862400, 2073600))
+      policy_caps(factory8250["profiles"]["balanced"], (0, 4, 7)) == (1804800, 2246400, 2073600))
 check("plugin resolves SM8250 performance CPU caps to top",
       policy_caps(factory_data["profiles"]["performance"], (0, 4, 7)) == (1804800, 2419200, 2841600))
 check("plugin resolves SM8550 eco CPU caps from table",
       policy_caps(factory8550["profiles"]["eco"], (0, 3, 7)) == (1420800, 1612800, 1785600))
 check("plugin resolves SM8550 balanced CPU caps from table",
-      policy_caps(factory8550["profiles"]["balanced"], (0, 3, 7)) == (1420800, 1804800, 1785600))
+      policy_caps(factory8550["profiles"]["balanced"], (0, 3, 7)) == (1612800, 2419200, 1785600))
 check("plugin resolves SM8550 performance CPU caps to top",
       policy_caps(factory8550["profiles"]["performance"], (0, 3, 7)) == (1804800, 2419200, 2841600))
 
