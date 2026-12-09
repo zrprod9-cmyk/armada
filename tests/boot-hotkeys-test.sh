@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 HOTKEYS="$ROOT/system_files/usr/libexec/armada/armada-boot-hotkeys"
+STALL="$ROOT/packages/armada-splash/system/usr/libexec/armada/armada-splash-stall"
 UNIT="$ROOT/system_files/usr/lib/systemd/system/armada-boot-hotkeys.service"
 INPUT_LIB="$ROOT/system_files/usr/lib/armada/input-lib"
 WORK="$(mktemp -d)"
@@ -39,6 +40,8 @@ printf '%s\n' "$*" >> "$WORK/systemctl.log"
 [[ "$1" == start ]] && exit 0
 [[ "$1" == is-failed ]] && { [[ -e "$WORK/dm-failed" ]] && exit 0; exit 1; }
 [[ " $* " == *" display-manager.service "* && -e "$WORK/dm-active" ]] && exit 0
+[[ " $* " == *" gamescope-session-plus@steam.service "* && -e "$WORK/session-active" ]] && exit 0
+[[ " $* " == *" plasma-kwin_wayland.service "* && -e "$WORK/desktop-active" ]] && exit 0
 exit 3
 STUB
 cat > "$BIN/logger" <<'STUB'
@@ -108,6 +111,30 @@ CEF_PORT="$(cat "$WORK/port")" run_hotkeys
 kill "$port_pid" 2>/dev/null || true
 [[ -e "$WORK/session.log" ]] && fail "steam up: switched sessions anyway"
 [[ -e "$WORK/queried" ]] && fail "steam up: kept polling the volume key"
+
+# Desktop Mode ends the watch too, so Select is not hijacked during a desktop session.
+: > "$WORK/desktop-active"
+: > "$WORK/pressed"
+run_hotkeys
+[[ -e "$WORK/session.log" ]] && fail "desktop up: switched sessions anyway"
+[[ -e "$WORK/queried" ]] && fail "desktop up: kept polling BTN_SELECT"
+rm -f "$WORK/desktop-active"
+
+# armada-splash-stall queries the user manager and exits on Game Mode or Desktop Mode.
+for mode_flag in session-active desktop-active; do
+    rm -f "$WORK/session-active" "$WORK/desktop-active" "$WORK/systemctl.log" "$WORK/stall-slept"
+    : > "$WORK/$mode_flag"
+    cat > "$BIN/sleep" <<'STUB'
+#!/usr/bin/env bash
+: > "$WORK/stall-slept"
+STUB
+    chmod 0755 "$BIN/sleep"
+    PATH="$BIN:$PATH" ARMADA_SPLASH_CEF_PORT=1 ARMADA_SPLASH_STALL_MAX=2 ARMADA_SPLASH_STATUS="$WORK/status.log" \
+        bash "$STALL"
+    rm -f "$BIN/sleep" "$WORK/$mode_flag"
+    [[ -e "$WORK/stall-slept" ]] && fail "splash-stall ($mode_flag): did not exit when user session was active"
+    assert_grep "$WORK/systemctl.log" "--user is-active" "splash-stall ($mode_flag) queries --user"
+done
 
 # Device replacement: the key moves to another node after a successful scan.
 # Fails without the periodic rescan, which is the point of the case.

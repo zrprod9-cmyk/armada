@@ -7,7 +7,9 @@ STATUS="${ARMADA_SPLASH_STATUS:-/run/armada/splash/status}"
 STALL="${ARMADA_SPLASH_STALL_SECS:-20}"     # secs of no progress before reporting
 CEF_PORT="${ARMADA_SPLASH_CEF_PORT:-8080}"
 MAXWAIT="${ARMADA_SPLASH_STALL_MAX:-600}"
+SESSION_USER="${ARMADA_SESSION_USER:-armada}"
 SESSION_UNIT="${ARMADA_SPLASH_SESSION_UNIT:-gamescope-session-plus@steam.service}"
+DESKTOP_UNIT="${ARMADA_SPLASH_DESKTOP_UNIT:-plasma-kwin_wayland.service}"
 
 running_job() {
     # list-jobs --plain --no-legend columns: JOB UNIT TYPE STATE
@@ -16,7 +18,8 @@ running_job() {
 }
 session_up() {
     (exec 3<>"/dev/tcp/127.0.0.1/${CEF_PORT}") 2>/dev/null && return 0
-    systemctl is-active --quiet "$SESSION_UNIT" 2>/dev/null
+    systemctl --machine="${SESSION_USER}@.host" --user is-active --quiet "$SESSION_UNIT" 2>/dev/null && return 0
+    systemctl --machine="${SESSION_USER}@.host" --user is-active --quiet "$DESKTOP_UNIT" 2>/dev/null
 }
 
 last_mtime=0; still=0; waited=0
