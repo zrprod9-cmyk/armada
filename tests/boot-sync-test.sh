@@ -28,7 +28,7 @@ EOF
 chmod +x "${BOOTC}"
 
 "${UPDATE}"
-printf 'bootimg \nefi \n' > "${work}/expected"
+printf 'efi \nbootimg \n' > "${work}/expected"
 cmp "${work}/expected" "${TRACE}"
 
 for failed in bootimg efi; do
@@ -40,9 +40,9 @@ for failed in bootimg efi; do
     case "${failed}" in bootimg) step=ABL ;; efi) step=EFI ;; esac
     grep -Fxq "armada-boot-update: ${step} boot sync failed (status 23)" "${work}/error"
     {
-        printf 'bootimg \n'
-        [ "${failed}" != efi ] || printf 'efi \n'
-        printf 'rollback\nbootimg \nefi \n'
+        printf 'efi \n'
+        [ "${failed}" != bootimg ] || printf 'bootimg \n'
+        printf 'rollback\nefi \nbootimg \n'
     } > "${work}/expected"
     cmp "${work}/expected" "${TRACE}"
 done
@@ -52,5 +52,5 @@ rm -f "${TRACE}.rolled-back"
 status=0
 FAIL=bootimg FAIL_ROLLBACK=1 "${ROOT}/system_files/usr/libexec/armada/armada-bootimg-finalize" || status=$?
 [ "${status}" = 23 ]
-printf 'bootimg \nrollback\n' > "${work}/expected"
+printf 'efi \nbootimg \nrollback\n' > "${work}/expected"
 cmp "${work}/expected" "${TRACE}"

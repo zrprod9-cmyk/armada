@@ -95,7 +95,7 @@ if [ "${#cmdline}" -gt "${ARMADA_CMDLINE_MAX}" ]; then
 fi
 
 work=$(mktemp -d)
-trap 'rm -rf "${work}"' EXIT
+trap 'rm -rf "${work}" "${ESP}/.KERNEL.new"' EXIT
 
 # ROCKNIX ABL expects gzip(Image) with all supported DTBs appended; its model
 # picker chooses among them at boot.
