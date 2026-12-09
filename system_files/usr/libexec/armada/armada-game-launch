@@ -238,7 +238,7 @@ def apply_perf(settings, game_id):
         os.sched_setaffinity(0, cores)
     else:
         os.sched_setaffinity(0, armada_perf.online_cpus())
-    if cores and clean.get("wineTopology", True):
+    if cores and clean.get("scheduler") != "cosmos" and clean.get("wineTopology", True):
         topology = os.environ.get("PROTON_CPU_TOPOLOGY", os.environ.get(
             "WINE_CPU_TOPOLOGY", f"{len(cores)}:{','.join(map(str, cores))}"))
         os.environ.setdefault("WINE_CPU_TOPOLOGY", topology)
