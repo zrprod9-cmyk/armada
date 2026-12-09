@@ -1064,6 +1064,8 @@ def switch_profile(profile):
 
 
 load_limits()
+power.mode = "game"
+power.mode_profiles = {"game": "balanced", "desktop": "balanced"}
 power.gpu_level = "auto"
 power.manual_gpu_clock = 0
 power.connection = None
