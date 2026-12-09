@@ -1055,16 +1055,24 @@ boost_cpufreq = powerd.Path(boost_tree, "devices/system/cpu/cpufreq")
 (boost_cpufreq / "policy0/scaling_available_governors").write_text("conservative performance\n")
 use_tree(boost_tree)
 load_limits(env=sm8550_env)
-power.profile = "performance"
-power.apply_profile()
-check("performance enables cpufreq boost and unlocks 3187.2 MHz",
-      (boost_cpufreq / "boost").read_text().strip() == "1"
-      and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "3187200")
-power.profile = "balanced"
-power.apply_profile()
-check("balanced disables cpufreq boost and stays below boost peak",
-      (boost_cpufreq / "boost").read_text().strip() == "0"
-      and int((boost_cpufreq / "policy7/scaling_max_freq").read_text().strip()) < 3187200)
+saved_boost_gpu = power.gpu
+power.gpu = None
+power.manual_gpu_clock = 0
+power.gpu_manual_shown = {}
+power.connection = None
+try:
+    power.profile = "performance"
+    power.apply_profile()
+    check("performance enables cpufreq boost and unlocks 3187.2 MHz",
+          (boost_cpufreq / "boost").read_text().strip() == "1"
+          and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "3187200")
+    power.profile = "balanced"
+    power.apply_profile()
+    check("balanced disables cpufreq boost and stays below boost peak",
+          (boost_cpufreq / "boost").read_text().strip() == "0"
+          and int((boost_cpufreq / "policy7/scaling_max_freq").read_text().strip()) < 3187200)
+finally:
+    power.gpu = saved_boost_gpu
 use_tree(sys8550)
 load_limits(env=sm8550_env)
 load_limits("[profile.eco]\ncpu_underclock=none\n", env=sm8550_env)
