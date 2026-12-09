@@ -95,7 +95,7 @@ class FanProfilesTest(unittest.TestCase):
         snapshot = self.user.read_text()
         state = fan_curves.get_state()
         self.assertEqual(state["fanCurves"]["moderate"]["ramp_up"], 18)
-        self.assertEqual(state["factoryFanCurves"]["moderate"]["ramp_up"], 36)
+        self.assertEqual(state["factoryFanCurves"]["moderate"]["ramp_up"], 64)
         parsed = power.parse_power()
         daemon = self.daemon()
         for name, curve in state["fanCurves"].items():
@@ -156,7 +156,7 @@ class FanProfilesTest(unittest.TestCase):
         state = fan_curves.save_all({"moderate": factory})
         parser = fan_curves._read(self.user)
         self.assertEqual(parser.getint("fan_curve.moderate", "min_pwm"), 51)
-        self.assertEqual(parser.getint("fan_curve.moderate", "ramp_up"), 36)
+        self.assertEqual(parser.getint("fan_curve.moderate", "ramp_up"), 64)
         self.assertEqual(parser.getint("fan", "min_pwm"), 0)
         self.assertEqual(state["fanCurves"]["moderate"], factory)
 
@@ -291,6 +291,19 @@ class FanProfilesTest(unittest.TestCase):
         daemon.sync_fan_settings()
         self.assertEqual(daemon.smoothed_temp, 70)
 
+    def test_hotspot_bypasses_ema_lag_at_78c_and_above(self):
+        fan_curves.save_all({"moderate": self.curve(
+            curve="0:50,70:100,82:200,86:255", ramp_up=64, ramp_down=6, smoothing=0.8, min_pwm=50
+        )})
+        daemon = self.daemon()
+        daemon.sync_fan_settings()
+        daemon.smoothed_temp = 68.0
+        daemon.last_pwm = 80
+        daemon.read_temp = lambda: 72
+        daemon.read_temp_max = lambda: 82
+        daemon.fan_tick()
+        self.assertEqual(daemon.last_pwm, 144)
+
     def test_quantization_hardware_limits_and_legacy_inline_curve(self):
         fan_curves.save_all({"moderate": self.curve(min_pwm=70)})
         daemon = self.daemon()
@@ -318,7 +331,7 @@ class FanProfilesTest(unittest.TestCase):
         daemon.suspended = False
         daemon.read_temp = lambda: 0
         daemon.fan_tick()
-        self.assertEqual(daemon.last_pwm, 126)
+        self.assertEqual(daemon.last_pwm, 128)
         daemon.fan_tick()
         self.assertEqual(daemon.last_pwm, 128)
         daemon.read_temp = lambda: 1

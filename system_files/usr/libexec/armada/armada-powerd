@@ -934,7 +934,7 @@ class ArmadaPower:
 
     def read_temps(self):
         values = []
-        for path in self.temp_paths:
+        for path in getattr(self, "temp_paths", ()):
             value = read_text(path)
             if value.isdigit():
                 values.append(int(value) // 1000)
@@ -1014,7 +1014,9 @@ class ArmadaPower:
                 if temp:
                     weight = settings["smoothing"]
                     self.smoothed_temp = temp if not self.smoothed_temp else (self.smoothed_temp * weight + temp * (1.0 - weight))
-                    target = self.target_pwm(int(self.smoothed_temp))
+                    hot = self.read_temp_max()
+                    control_temp = max(int(self.smoothed_temp), hot) if hot >= 78 else int(self.smoothed_temp)
+                    target = self.target_pwm(control_temp)
                 else:
                     target = FAN_SAFE_PWM
                 target = clamp(self.charging_floor(target), settings["min_pwm"], settings["max_pwm"])
