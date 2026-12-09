@@ -86,8 +86,6 @@ EOF
 meson setup build-android \
     --cross-file /tmp/cross-android \
     --buildtype release \
-    -Db_lto=true \
-    -Db_lto_mode=thin \
     -Dplatforms=android \
     -Dplatform-sdk-version=${ANDROID_API} \
     -Dandroid-stub=true \
