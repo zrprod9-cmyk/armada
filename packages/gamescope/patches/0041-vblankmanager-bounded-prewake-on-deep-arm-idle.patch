@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Armada <dev@armada>
+Date: Wed, 9 Dec 2026 22:13:30 +0000
+Subject: [PATCH] vblankmanager: bound pre-wake lead by vblank offset for deep
+ ARM idle
+
+---
+ src/vblankmanager.cpp | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/src/vblankmanager.cpp b/src/vblankmanager.cpp
+index 5814ee4..ab7023d 100755
+--- a/src/vblankmanager.cpp
++++ b/src/vblankmanager.cpp
+@@ -5,6 +5,7 @@
+ #include <thread>
+ #include <vector>
+ #include <chrono>
++#include <algorithm>
+ #include <atomic>
+ #include <condition_variable>
+ #include <filesystem>
+@@ -305,11 +306,14 @@ namespace gamescope
+ 			// VRR only delays a late flip, a fixed refresh misses the vblank.
+ 			const uint64_t ulWakeup = m_TimerFDSchedule.ulScheduledWakeupPoint;
+ 			const bool bVRR = GetBackend()->GetCurrentConnector() && GetBackend()->GetCurrentConnector()->IsVRRActive();
+-			// Within the lead already reserved before vblank, so deep idle stays available for most of a frame.
+-			m_bPreWake = !bVRR && m_ulPreWakeLead && m_ulPreWakeLead <= m_TimerFDSchedule.ulTargetVBlank - ulWakeup &&
+-				ulWakeup > get_time_in_nanos() + m_ulPreWakeLead;
+-
+-			m_ulTimerFDArmedPoint = m_bPreWake ? ulWakeup - m_ulPreWakeLead : ulWakeup;
++			// ARM SoCs report multi-ms rail-collapse residencies that exceed the
++			// pre-vblank offset. Clamp the pre-wake lead to the offset so the
++			// wake happens inside it and the final sleep stays in shallow WFI.
++			const uint64_t ulOffset = m_TimerFDSchedule.ulTargetVBlank - ulWakeup;
++			const uint64_t ulPreWakeLead = std::min( m_ulPreWakeLead, ulOffset );
++			m_bPreWake = !bVRR && ulPreWakeLead && ulWakeup > get_time_in_nanos() + ulPreWakeLead;
++
++			m_ulTimerFDArmedPoint = m_bPreWake ? ulWakeup - ulPreWakeLead : ulWakeup;
+ 			ITimerWaitable::ArmTimer( m_ulTimerFDArmedPoint );
+ 		}
+ 	}
+-- 
+2.56.1
+

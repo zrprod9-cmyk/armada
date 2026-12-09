@@ -660,6 +660,22 @@ try:
     check("disabled topology exports neither variable",
           all(key not in os.environ for key in topology_keys))
     check("disabled topology still pins cores", os.sched_getaffinity(0) == {6, 7})
+    sm8550_env = {
+        "ARMADA_PRIME_CORES": "7",
+        "ARMADA_BIG_CORES": "7,5-6,3-4",
+        "ARMADA_LITTLE_CORES": "0-2",
+    }
+    for key in topology_keys:
+        os.environ.pop(key, None)
+    with patch.object(ap, "online_cpus", return_value=list(range(8))), \
+         patch.object(ap, "device_env", return_value=sm8550_env), \
+         patch.object(os, "sched_setaffinity") as setaff:
+        launch.apply_perf({}, None)
+        check("default wine topology orders SM8550 fastest-first",
+              os.environ.get("WINE_CPU_TOPOLOGY") == "8:7,5,6,3,4,0,1,2"
+              and os.environ.get("PROTON_CPU_TOPOLOGY") == "8:7,5,6,3,4,0,1,2")
+        check("default wine topology keeps full affinity",
+              setaff.call_args[0][1] == list(range(8)))
 finally:
     os.sched_setaffinity(0, saved)
     for key in topology_keys:
@@ -705,7 +721,7 @@ def run_device_env(model, extra_env=None):
     return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
 
 odin3 = run_device_env("AYN Odin 3")
-check("device-env SM8750 big", odin3.get("ARMADA_BIG_CORES") == "0-7")
+check("device-env SM8750 big", odin3.get("ARMADA_BIG_CORES") == r"6-7\,0-5")
 check("device-env SM8750 prime", odin3.get("ARMADA_PRIME_CORES") == "6-7")
 check("device-env SM8750 irq unrestricted", odin3.get("ARMADA_IRQ_CORES") == "''")
 check("device-env non-SM8250 Proton defaults",
@@ -713,6 +729,7 @@ check("device-env non-SM8250 Proton defaults",
       "proton_11-arm64:proton-experimental-arm64:proton-cachyos-11.0-arm64")
 thor = run_device_env("AYN Thor")
 check("device-env SM8550 irq littles", thor.get("ARMADA_IRQ_CORES") == "0-2")
+check("device-env SM8550 big fastest-first", thor.get("ARMADA_BIG_CORES") == r"7\,5-6\,3-4")
 thor_override = run_device_env("AYN Thor", {"ARMADA_IRQ_CORES": ""})
 check("device-env explicit-empty override honored",
       thor_override.get("ARMADA_IRQ_CORES") == "''")

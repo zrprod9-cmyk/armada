@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Armada <dev@armada>
+Date: Wed, 9 Dec 2026 22:04:23 +0000
+Subject: [PATCH] build: Build DXVK, DXVK-Sarek, and vkd3d-proton with release
+ optimization flags
+
+---
+ Makefile.in              | 10 ++++++++--
+ make/build-dxvk-sarek.mk |  1 +
+ make/rules-meson.mk      |  4 ++--
+ 3 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/Makefile.in b/Makefile.in
+index 3652558..60a3246 100755
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -53,8 +53,8 @@ REDIST_DIR := ./redist
+ 
+ i386_CFLAGS    := -mstackrealign -march=nocona -mtune=core-avx2 -mfpmath=sse
+ x86_64_CFLAGS  := -mcmodel=small -march=nocona -mtune=core-avx2 -mfpmath=sse
+-aarch64_CFLAGS := -march=armv8.2-a -mtune=cortex-x3
+-arm64ec_CFLAGS := -march=armv8.2-a -mtune=cortex-x3
++aarch64_CFLAGS := -march=armv8.2-a+fp16+dotprod -mtune=cortex-x3
++arm64ec_CFLAGS := -march=armv8.2-a+fp16+dotprod -mtune=cortex-x3
+ 
+ CFLAGS  = -O2 -fwrapv -fno-strict-aliasing
+ CFLAGS += -ggdb -ffunction-sections -fdata-sections -fno-omit-frame-pointer
+@@ -868,9 +868,11 @@ DXVK_arm64ec_SOURCE_DATE_EPOCH := $(shell expr $(arm64ec_SOURCE_DATE_EPOCH) - 1)
+ DXVK_SOURCE_ARGS = \
+   --exclude version.h.in \
+ 
++DXVK_CFLAGS = -O3 -fstrict-aliasing -fno-wrapv -fomit-frame-pointer
+ DXVK_arm64ec_CFLAGS = -marm64x
+ DXVK_arm64ec_LDFLAGS = -marm64x
+ 
++DXVK_MESON_ARGS = -Db_ndebug=true
+ DXVK_i386_MESON_ARGS = --bindir=$(DXVK_i386_DST)/lib/wine/dxvk/i386-windows
+ DXVK_x86_64_MESON_ARGS = --bindir=$(DXVK_x86_64_DST)/lib/wine/dxvk/x86_64-windows
+ DXVK_arm64ec_MESON_ARGS = --bindir=$(DXVK_arm64ec_DST)/lib/wine/dxvk/aarch64-windows
+@@ -1017,8 +1019,12 @@ VKD3D_PROTON_HOST_DEPENDS = glslang
+ VKD3D_PROTON_arm64ec_CFLAGS = -marm64x
+ VKD3D_PROTON_arm64ec_LDFLAGS = -marm64x
+ 
++VKD3D_PROTON_CFLAGS = -O3 -fstrict-aliasing -fno-wrapv -fomit-frame-pointer
++
+ ifneq ($(UNSTRIPPED_BUILD),)
+ 	VKD3D_PROTON_MESON_ARGS = -Denable_trace=true
++else
++	VKD3D_PROTON_MESON_ARGS = -Db_ndebug=true
+ endif
+ 
+ $(eval $(call rules-source,vkd3d-proton,$(SRCDIR)/vkd3d-proton))
+diff --git a/make/build-dxvk-sarek.mk b/make/build-dxvk-sarek.mk
+index 55ed19f..ac30ba9 100644
+--- a/make/build-dxvk-sarek.mk
++++ b/make/build-dxvk-sarek.mk
+@@ -12,6 +12,7 @@ DXVK_SAREK_arm64ec_SOURCE_DATE_EPOCH := $(shell expr $(arm64ec_SOURCE_DATE_EPOCH
+ DXVK_SAREK_SOURCE_ARGS = \
+   --exclude version.h.in \
+ 
++DXVK_SAREK_CFLAGS = -O3 -fstrict-aliasing -fno-wrapv -fomit-frame-pointer
+ DXVK_SAREK_arm64ec_CFLAGS = -marm64x
+ DXVK_SAREK_arm64ec_LDFLAGS = -marm64x
+ 
+diff --git a/make/rules-meson.mk b/make/rules-meson.mk
+index 2b55b39..bd483e4 100755
+--- a/make/rules-meson.mk
++++ b/make/rules-meson.mk
+@@ -22,8 +22,8 @@ pkgconfig = '$$$$PKG_CONFIG'
+ 
+ [properties]
+ needs_exe_wrapper = true
+-c_args = [$$(call list-quote,$$($(2)_$(3)_INCFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$($(2)_$(3)_CFLAGS) $$(CFLAGS))]
+-cpp_args = [$$(call list-quote,$$($(2)_$(3)_INCFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$($(2)_$(3)_CFLAGS) $$(CFLAGS))]
++c_args = [$$(call list-quote,$$($(2)_$(3)_INCFLAGS) $$(CFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$($(2)_$(3)_CFLAGS))]
++cpp_args = [$$(call list-quote,$$($(2)_$(3)_INCFLAGS) $$(CFLAGS) $$($(2)_CFLAGS) $$($(3)_CFLAGS) $$($(2)_$(3)_CFLAGS))]
+ c_link_args = [$$(call list-quote,$$($(2)_$(3)-$(4)_LIBFLAGS) $$($(2)_$(3)_LIBFLAGS) $$($(2)_LDFLAGS) $$($(3)_LDFLAGS) $$($(2)_$(3)_CFLAGS) $$(LDFLAGS))]
+ cpp_link_args = [$$(call list-quote,$$($(2)_$(3)-$(4)_LIBFLAGS) $$($(2)_$(3)_LIBFLAGS) $$($(2)_LDFLAGS) $$($(3)_LDFLAGS) $$($(2)_$(3)_CFLAGS) $$(LDFLAGS))]
+ pkg_config_libdir = '$$$$PKG_CONFIG_LIBDIR'
+-- 
+2.56.1
+

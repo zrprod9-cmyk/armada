@@ -81,6 +81,17 @@ Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, use dev
  
  		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
  
+@@ -362,8 +413,8 @@
+ 		vcc-supply = <&ts_avdd_3v0>;
+ 		iovcc-supply = <&ts_vddio_1v8>;
+ 
+-		pinctrl-0 = <&ts_p_rst_default &ts_p_int_default>;
+-		pinctrl-1 = <&ts_p_rst_sleep &ts_p_int_sleep>;
++		pinctrl-0 = <&ts_s_rst_default &ts_s_int_default>;
++		pinctrl-1 = <&ts_s_rst_sleep &ts_s_int_sleep>;
+ 		pinctrl-names = "default", "sleep";
+ 
+ 		touchscreen-size-x = <1080>;
 @@ -377,15 +428,19 @@
  };
  

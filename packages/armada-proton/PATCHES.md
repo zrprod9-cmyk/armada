@@ -52,6 +52,12 @@ Patches apply in path order: directories by name, then files by name.
   source: armada
 - `patches/proton/0009-proton-keep-valve-fex-overrides-for-default-profile.patch`
   source: armada
+- `patches/proton/0010-build-Build-DXVK-DXVK-Sarek-and-vkd3d-proton-with-re.patch`
+  source: armada
+  notes: enables -Db_ndebug=true, -O3, strict aliasing, and fp16+dotprod for aarch64/arm64ec
+- `patches/proton/0011-Makefile.in-Disable-GPUVis-profiler-and-Wine-flag-le.patch`
+  source: armada
+  notes: disables ENABLE_FEXCORE_PROFILER and overrides Wine safety flags for FEX
 - `patches/vkd3d-proton/0001-vkd3d-Grant-up-to-feature-level-12_2-on-Turnip.patch`
   source: armada
 - `patches/vkd3d-proton/0002-vkd3d-Enable-fair-scheduling-for-UE5-Nanite-culling.patch`

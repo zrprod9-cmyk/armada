@@ -417,3 +417,7 @@ CONFIG_NET_SCH_FQ=y
 CONFIG_NET_SCH_DEFAULT=y
 CONFIG_DEFAULT_FQ_CODEL=y
 CONFIG_TCP_CONG_BBR=y
+
+# ============== Timer frequency ==============
+CONFIG_HZ_1000=y
+# CONFIG_HZ_250 is not set

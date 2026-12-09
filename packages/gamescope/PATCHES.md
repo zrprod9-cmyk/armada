@@ -87,3 +87,7 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
 
 - `patches/0040-drm-cache-plane-lut-atomic-test.patch`
   source: armada
+
+- `patches/0041-vblankmanager-bounded-prewake-on-deep-arm-idle.patch`
+  source: armada
+  notes: bounds pre-wake lead by the pre-vblank offset so multi-ms ARM cpuidle residencies still pre-wake

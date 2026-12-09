@@ -100,6 +100,31 @@ def resolve_cores(value, env=None):
     return cpus
 
 
+def fastest_first_cores(env=None):
+    """Order online CPUs prime -> big -> little for WINE_CPU_TOPOLOGY."""
+    env = env if env is not None else device_env()
+    available = online_cpus()
+    available_set = set(available)
+    ordered = []
+    for key in ("ARMADA_PRIME_CORES", "ARMADA_BIG_CORES", "ARMADA_LITTLE_CORES"):
+        raw = env.get(key, "")
+        if not raw:
+            continue
+        try:
+            cpus = parse_cpulist(raw)
+        except ValueError:
+            continue
+        for cpu in cpus:
+            if cpu in available_set and cpu not in ordered:
+                ordered.append(cpu)
+    if not ordered:
+        return None
+    for cpu in available:
+        if cpu not in ordered:
+            ordered.append(cpu)
+    return ordered
+
+
 def clamp(value, low, high):
     return max(low, min(high, int(value)))
 
