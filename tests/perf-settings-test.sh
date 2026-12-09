@@ -666,6 +666,34 @@ finally:
         os.environ.pop(key, None)
     os.environ.update(saved_topology)
 
+# --- armada-game-launch: DXVK compiler threads cap on asymmetric SoCs -------
+saved_dxvk_config = os.environ.pop("DXVK_CONFIG", None)
+try:
+    sm8550_dev = {"ARMADA_BIG_CORES": "3-7", "ARMADA_LITTLE_CORES": "0-2"}
+    sm8750_dev = {"ARMADA_BIG_CORES": "0-7", "ARMADA_LITTLE_CORES": ""}
+    with patch.object(ap, "device_env", return_value=sm8550_dev):
+        os.environ.pop("DXVK_CONFIG", None)
+        launch.apply_dxvk_compiler_threads()
+        check("SM8550 caps dxvk.numCompilerThreads=4",
+              os.environ.get("DXVK_CONFIG") == "dxvk.numCompilerThreads=4")
+        os.environ["DXVK_CONFIG"] = "dxvk.hud=fps;"
+        launch.apply_dxvk_compiler_threads()
+        check("DXVK_CONFIG appends after existing option",
+              os.environ.get("DXVK_CONFIG") == "dxvk.hud=fps;dxvk.numCompilerThreads=4")
+        os.environ["DXVK_CONFIG"] = "dxvk.numCompilerThreads=2;dxvk.hud=fps"
+        launch.apply_dxvk_compiler_threads()
+        check("explicit dxvk.numCompilerThreads preserved",
+              os.environ.get("DXVK_CONFIG") == "dxvk.numCompilerThreads=2;dxvk.hud=fps")
+    with patch.object(ap, "device_env", return_value=sm8750_dev):
+        os.environ.pop("DXVK_CONFIG", None)
+        launch.apply_dxvk_compiler_threads()
+        check("symmetric big-only SoC leaves DXVK_CONFIG unset",
+              "DXVK_CONFIG" not in os.environ)
+finally:
+    os.environ.pop("DXVK_CONFIG", None)
+    if saved_dxvk_config is not None:
+        os.environ["DXVK_CONFIG"] = saved_dxvk_config
+
 # --- device-env: topology emission + empty-override semantics ---------------
 device_env_script = os.path.join(ROOT, "system_files/usr/libexec/armada/device-env")
 devices_dir = os.path.join(ROOT, "system_files/usr/lib/armada/devices")

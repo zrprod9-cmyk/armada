@@ -435,6 +435,28 @@ def repair_wedged_controller():
           f"({pad_sections} pad sections)", file=sys.stderr)
 
 
+def apply_dxvk_compiler_threads():
+    existing = os.environ.get("DXVK_CONFIG", "")
+    for part in existing.replace("\n", ";").split(";"):
+        if part.split("=", 1)[0].strip().lower() == "dxvk.numcompilerthreads":
+            return
+    env = armada_perf.device_env()
+    big_raw = env.get("ARMADA_BIG_CORES", "").strip()
+    little_raw = env.get("ARMADA_LITTLE_CORES", "").strip()
+    if not big_raw or not little_raw:
+        return
+    try:
+        big_cores = armada_perf.parse_cpulist(big_raw)
+    except ValueError:
+        return
+    if not big_cores:
+        return
+    threads = min(4, max(2, len(big_cores) - 1))
+    entry = f"dxvk.numCompilerThreads={threads}"
+    cleaned = existing.strip().rstrip(";")
+    os.environ["DXVK_CONFIG"] = f"{cleaned};{entry}" if cleaned else entry
+
+
 def main():
     args = sys.argv[1:]
     if not args:
@@ -471,6 +493,11 @@ def main():
         apply_perf(settings, game_id)
     except Exception as exc:
         print(f"armada-game-launch: perf settings skipped: {exc}", file=sys.stderr)
+
+    try:
+        apply_dxvk_compiler_threads()
+    except Exception as exc:
+        print(f"armada-game-launch: DXVK compiler threads skipped: {exc}", file=sys.stderr)
 
     # after apply_perf so a driver override in the user's env settings wins
     try:
