@@ -24,7 +24,7 @@ from armada_control import config, power, system, tweaks
 INITIAL_KEYS = {
     "tweaks", "tweaksDefaults", "installedGames", "fexProfiles", "turnipDrivers",
     "envPresets", "perf", "cpuDeviceClass", "rgbSupported", "hdrSupported", "autoHdrSupported",
-    "protonDefaults",
+    "bottomScreenSupported", "protonDefaults",
 }
 PROFILES_KEYS = {"power", "powerDefaults", "freqLimits"}
 CONTROLLER_KEYS = {"controllerType", "controllerTypes", "calibratedAt", "hasCalibration", "gyro"}
@@ -89,9 +89,11 @@ class ConfigLoadingTest(unittest.TestCase):
         initial = config.build_initial_config()
         self.assertEqual(set(initial), INITIAL_KEYS)
         self.assertEqual(initial["installedGames"], [])
+        self.assertTrue(initial["bottomScreenSupported"])
         self.assertEqual(initial["protonDefaults"], ["stable", "preview"])
         self.probes["device_env"].assert_called_once_with()
         self.probes["perf_info"].assert_called_once_with(self.env)
+        self.assertFalse(config.build_initial_config({})["bottomScreenSupported"])
         for name in (
             "parse_power", "factory_power_defaults", "freq_limits", "installed_games", "os_version", "abl_version", "charging_fan_supported", "panel_calibration",
             "controller_type", "calibration_metadata", "inputplumber_targets", "gyro_state", "bottom_screen_status",
