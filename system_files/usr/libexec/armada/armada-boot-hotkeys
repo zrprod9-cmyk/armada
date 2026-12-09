@@ -10,6 +10,8 @@ POLL_MS="${ARMADA_BOOT_HOTKEY_POLL_MS:-500}"
 MAX_SECS="${ARMADA_BOOT_HOTKEY_MAX:-600}"
 RESCAN_MS="${ARMADA_BOOT_HOTKEY_RESCAN_MS:-5000}"
 CEF_PORT="${ARMADA_SPLASH_CEF_PORT:-8080}"
+SESSION_USER="${ARMADA_SESSION_USER:-armada}"
+DESKTOP_UNIT="${ARMADA_BOOT_HOTKEY_DESKTOP_UNIT:-plasma-kwin_wayland.service}"
 SESSION_CONTROL="${ARMADA_SESSION_CONTROL:-/usr/libexec/armada/session-control}"
 STATUS="${ARMADA_SPLASH_STATUS:-/run/armada/splash/status}"
 PROGRESS="${ARMADA_SPLASH_PROGRESS:-/usr/libexec/armada/armada-splash-progress}"
@@ -87,6 +89,11 @@ steam_up() {
     (exec 3<>"/dev/tcp/127.0.0.1/${CEF_PORT}") 2>/dev/null
 }
 
+# Standalone Plasma Wayland (not nested/bottom-screen kwin_wayland in Game Mode).
+desktop_up() {
+    systemctl --machine="${SESSION_USER}@.host" --user is-active --quiet "$DESKTOP_UNIT" 2>/dev/null
+}
+
 current=""
 held=0
 waited=0
@@ -95,6 +102,9 @@ max_ms=$(( MAX_SECS * 1000 ))
 
 while (( waited < max_ms )); do
     steam_up && exit 0
+    if (( polls % rescan_polls == 0 )) && desktop_up; then
+        exit 0
+    fi
     if (( have_devices == 0 || polls % rescan_polls == 0 )); then
         scan_devices
     fi
