@@ -1,0 +1,423 @@
+From 93c1e51c674793f064b946e0d7e3b5f2b82508ee Mon Sep 17 00:00:00 2001
+From: zrprod9-cmyk <zrprod9-cmyk@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:36:18 +0000
+Subject: [PATCH] remote: Keep load_task alive, clean up on reload, and avoid
+ ObjectServer lock inversion
+
+---
+ steamos-manager-macros/src/lib.rs | 283 +++++++++++++++++++++++++-----
+ 1 file changed, 241 insertions(+), 42 deletions(-)
+
+diff --git a/steamos-manager-macros/src/lib.rs b/steamos-manager-macros/src/lib.rs
+index df44a3f..82ae9f7 100644
+--- a/steamos-manager-macros/src/lib.rs
++++ b/steamos-manager-macros/src/lib.rs
+@@ -593,13 +593,27 @@ impl ToTokens for BaseInterface {
+ 
+         let signal_task = if receivers.is_empty() {
+             quote! {
++                #[allow(dead_code)]
+                 async fn start_signal_task(&self) -> Result<()> {
+                     Ok(())
+                 }
++
++                async fn spawn_signal_task(
++                    _destination: OwnedBusName,
++                    _path: OwnedObjectPath,
++                    _session: Connection,
++                    _system: Connection,
++                ) -> Result<Option<JoinHandle<Result<()>>>> {
++                    Ok(None)
++                }
+             }
+         } else {
+             quote! {
++                #[allow(dead_code)]
+                 async fn start_signal_task(&mut self) -> Result<()> {
++                    if let Some(signal_task) = self.signal_task.take() {
++                        signal_task.abort();
++                    }
+                     let signal_task = Self::signal_task(
+                         self.destination.clone(),
+                         self.path.clone(),
+@@ -611,6 +625,16 @@ impl ToTokens for BaseInterface {
+                     Ok(())
+                 }
+ 
++                async fn spawn_signal_task(
++                    destination: OwnedBusName,
++                    path: OwnedObjectPath,
++                    session: Connection,
++                    system: Connection,
++                ) -> Result<Option<JoinHandle<Result<()>>>> {
++                    let signal_task = Self::signal_task(destination, path, session, system).await?;
++                    Ok(Some(signal_task))
++                }
++
+                 async fn signal_task_impl(
+                     destination: OwnedBusName,
+                     path: OwnedObjectPath,
+@@ -675,13 +699,13 @@ impl ToTokens for BaseInterface {
+ 
+         let register = if let Some(register) = &self.register {
+             quote! {
+-                #register(&mut self.context, proxy, object_server).await?;
++                #register(context, proxy, object_server).await?;
+             }
+         } else {
+             quote! {
+                 let interface = #struct_name {
+                     proxy,
+-                    job_manager: self.job_manager.clone()
++                    job_manager: job_manager.clone()
+                 };
+                 if !register::<#name>(object_server, interface).await? {
+                     return Ok(false);
+@@ -786,34 +810,43 @@ impl ToTokens for BaseInterface {
+                                 if args.name() != &destination {
+                                     continue;
+                                 }
++                                let iface_name = <#struct_name as Interface>::name();
++                                let manager = match object_server
++                                    .interface::<_, RemoteInterface1>(MANAGER_PATH)
++                                    .await
++                                {
++                                    Ok(manager) => manager,
++                                    Err(e) => {
++                                        error!(
++                                            "Failed to get RemoteInterface1 while reloading {iface_name}: {e}"
++                                        );
++                                        continue;
++                                    }
++                                };
+                                 match args.new_owner().as_ref() {
+                                     None => {
+-                                        let manager = object_server
+-                                            .interface::<_, RemoteInterface1>(MANAGER_PATH)
+-                                            .await?;
+-                                        let emitter = manager.signal_emitter();
+-                                        manager
+-                                            .get_mut()
+-                                            .await
+-                                            .unload(
+-                                                <#struct_name as Interface>::name().as_str(),
+-                                                emitter,
+-                                            )
+-                                            .await?;
++                                        if let Err(e) = RemoteInterface1::reload_unload(
++                                            &manager,
++                                            iface_name.as_str(),
++                                        )
++                                        .await
++                                        {
++                                            error!(
++                                                "Failed to unload remote interface {iface_name}: {e}"
++                                            );
++                                        }
+                                     }
+-                                    Some(owner) => {
+-                                        let manager = object_server
+-                                            .interface::<_, RemoteInterface1>(MANAGER_PATH)
+-                                            .await?;
+-                                        let emitter = manager.signal_emitter();
+-                                        manager
+-                                            .get_mut()
+-                                            .await
+-                                            .load(
+-                                                <#struct_name as Interface>::name().as_str(),
+-                                                emitter,
+-                                            )
+-                                            .await?;
++                                    Some(_) => {
++                                        if let Err(e) = RemoteInterface1::reload_load(
++                                            &manager,
++                                            iface_name.as_str(),
++                                        )
++                                        .await
++                                        {
++                                            error!(
++                                                "Failed to load remote interface {iface_name}: {e}"
++                                            );
++                                        }
+                                     }
+                                 }
+                             },
+@@ -839,17 +872,38 @@ impl ToTokens for BaseInterface {
+ 
+                 #signal_task
+ 
+-                async fn register(&mut self) -> fdo::Result<bool> {
++                fn ping_success(&self) -> bool {
++                    #[cfg(test)]
++                    {
++                        self.ping_success
++                    }
++                    #[cfg(not(test))]
++                    {
++                        true
++                    }
++                }
++
++                async fn register_remote(
++                    session: &Connection,
++                    system: &Connection,
++                    destination: &OwnedBusName,
++                    path: &OwnedObjectPath,
++                    is_transient: bool,
++                    #[allow(unused_variables)]
++                    ping_success: bool,
++                    context: &mut <Self as RemoteOwner>::Context,
++                    job_manager: &UnboundedSender<JobManagerCommand>,
++                ) -> fdo::Result<bool> {
+                     use zbus::proxy::ProxyImpl;
+ 
+-                    if !self.is_transient {
++                    if !is_transient {
+                         #[cfg(not(test))]
+                         {
+                             // Ping the remote to see if the service exists
+                             // TODO: Tap into the ObjectManager to find out if the object exists too
+                             let peer_proxy = fdo::PeerProxy::new(
+-                                &self.system,
+-                                &self.destination,
++                                system,
++                                destination,
+                                 "/",
+                             )
+                             .await?;
+@@ -857,24 +911,42 @@ impl ToTokens for BaseInterface {
+                         }
+                         #[cfg(test)]
+                         {
+-                            if !self.ping_success {
++                            if !ping_success {
+                                 return Err(fdo::Error::ServiceUnknown(String::from("No")));
+                             }
+                         }
+                     }
+ 
+-                    let object_server = self.session.object_server();
+-                    let proxy = #proxy_name::builder(&self.system)
+-                        .path(self.path.clone())
+-                        .destination(self.destination.clone())
++                    let object_server = session.object_server();
++                    let proxy = #proxy_name::builder(system)
++                        .path(path.clone())
++                        .destination(destination.clone())
+                         .build()
+                         .await?;
+                     #register
+ 
+-                    self.registered = true;
+                     Ok(true)
+                 }
+ 
++                async fn register(&mut self) -> fdo::Result<bool> {
++                    let ping_success = self.ping_success();
++                    let registered = Self::register_remote(
++                        &self.session,
++                        &self.system,
++                        &self.destination,
++                        &self.path,
++                        self.is_transient,
++                        ping_success,
++                        &mut self.context,
++                        &self.job_manager,
++                    )
++                    .await?;
++                    if registered {
++                        self.registered = true;
++                    }
++                    Ok(registered)
++                }
++
+                 fn remote(&self) -> &BusName<'_> {
+                     self.destination.inner()
+                 }
+@@ -1122,6 +1194,7 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                 }
+             }
+ 
++            #[allow(dead_code)]
+             async fn load(&mut self, name: &str, ctxt: &SignalEmitter<'_>) -> Result<()> {
+                 use anyhow::bail;
+ 
+@@ -1132,9 +1205,10 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                             bail!("Interface {name} not registered!");
+                         };
+                         match iface.register().await {
+-                            Ok(_) => {
++                            Ok(true) => {
+                                 iface.start_signal_task().await?;
+-                            },
++                            }
++                            Ok(false) => (),
+                             Err(fdo::Error::ServiceUnknown(_) | fdo::Error::NameHasNoOwner(_)) => (),
+                             Err(e) => return Err(e.into()),
+                         }
+@@ -1145,6 +1219,76 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                 Ok(())
+             }
+ 
++            async fn reload_load(
++                manager: &zbus::object_server::InterfaceRef<Self>,
++                name: &str,
++            ) -> Result<()> {
++                use anyhow::bail;
++
++                tracing::debug!("Interface {name} loading");
++                match name {
++                    #(_ if name == <#iface as Interface>::name().as_str() => {
++                        let (session, system, destination, path, is_transient, ping_success, mut context, job_manager) = {
++                            let this = manager.get().await;
++                            let Some(iface) = this.#var.as_ref() else {
++                                bail!("Interface {name} not registered!");
++                            };
++                            (
++                                iface.session.clone(),
++                                iface.system.clone(),
++                                iface.destination.clone(),
++                                iface.path.clone(),
++                                iface.is_transient,
++                                iface.ping_success(),
++                                iface.context.clone(),
++                                iface.job_manager.clone(),
++                            )
++                        };
++                        match <<#iface as RemoteInterface>::Owner>::register_remote(
++                            &session,
++                            &system,
++                            &destination,
++                            &path,
++                            is_transient,
++                            ping_success,
++                            &mut context,
++                            &job_manager,
++                        )
++                        .await
++                        {
++                            Ok(true) => {
++                                let signal_task = <<#iface as RemoteInterface>::Owner>::spawn_signal_task(
++                                    destination,
++                                    path,
++                                    session,
++                                    system,
++                                )
++                                .await?;
++                                {
++                                    let mut this = manager.get_mut().await;
++                                    if let Some(iface) = this.#var.as_mut() {
++                                        if let Some(old_task) = iface.signal_task.take() {
++                                            old_task.abort();
++                                        }
++                                        iface.signal_task = signal_task;
++                                        iface.registered = true;
++                                    } else if let Some(signal_task) = signal_task {
++                                        signal_task.abort();
++                                    }
++                                }
++                            }
++                            Ok(false) => (),
++                            Err(fdo::Error::ServiceUnknown(_) | fdo::Error::NameHasNoOwner(_)) => (),
++                            Err(e) => return Err(e.into()),
++                        }
++                        let emitter = manager.signal_emitter();
++                        manager.get().await.remote_interfaces_changed(emitter).await?;
++                    })*
++                    _ => bail!("Unknown interface {name}"),
++                }
++                Ok(())
++            }
++
+             async fn unregister(
+                 &mut self,
+                 name: &str,
+@@ -1167,13 +1311,24 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                             }
+                         }
+                         if let Some(owner) = self.#var.as_mut() {
+-                            #iface::unregister(Some(&mut owner.context), object_server).await?;
+-                            owner.registered = false;
++                            if let Some(signal_task) = owner.signal_task.take() {
++                                signal_task.abort();
++                            }
++                            if owner.registered {
++                                match #iface::unregister(Some(&mut owner.context), object_server).await {
++                                    Ok(()) | Err(zbus::Error::InterfaceNotFound) => (),
++                                    Err(e) => return Err(e.into()),
++                                }
++                                owner.registered = false;
++                            }
+                             if !transient || owner.is_transient {
+                                 self.#var = None;
+                             }
+                         } else {
+-                            #iface::unregister(None, object_server).await?;
++                            match #iface::unregister(None, object_server).await {
++                                Ok(()) | Err(zbus::Error::InterfaceNotFound) => (),
++                                Err(e) => return Err(e.into()),
++                            }
+                         }
+                         self.remote_interfaces_changed(ctxt).await?;
+                         Ok(true)
+@@ -1186,6 +1341,7 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                 }
+             }
+ 
++            #[allow(dead_code)]
+             async fn unload(
+                 &mut self,
+                 name: &str,
+@@ -1195,6 +1351,49 @@ pub fn remote_manager(input: TokenStream) -> TokenStream {
+                 Ok(())
+             }
+ 
++            async fn reload_unload(
++                manager: &zbus::object_server::InterfaceRef<Self>,
++                name: &str,
++            ) -> Result<()> {
++                use anyhow::bail;
++
++                match name {
++                    #(_ if name == <#iface as Interface>::name().as_str() => {
++                        let (object_server, was_registered, mut context, is_transient) = {
++                            let mut this = manager.get_mut().await;
++                            let object_server = this.session.object_server().clone();
++                            let Some(owner) = this.#var.as_mut() else {
++                                return Ok(());
++                            };
++                            if let Some(signal_task) = owner.signal_task.take() {
++                                signal_task.abort();
++                            }
++                            let was_registered = owner.registered;
++                            owner.registered = false;
++                            (object_server, was_registered, owner.context.clone(), owner.is_transient)
++                        };
++                        if was_registered {
++                            match #iface::unregister(Some(&mut context), &object_server).await {
++                                Ok(()) | Err(zbus::Error::InterfaceNotFound) => (),
++                                Err(e) => return Err(e.into()),
++                            }
++                        }
++                        let emitter = manager.signal_emitter();
++                        manager.get().await.remote_interfaces_changed(emitter).await?;
++                        if is_transient {
++                            let mut this = manager.get_mut().await;
++                            if let Some(owner) = this.#var.as_ref() {
++                                if owner.is_transient && !owner.registered {
++                                    this.#var = None;
++                                }
++                            }
++                        }
++                        Ok(())
++                    })*
++                    _ => bail!("Unknown interface {name}"),
++                }
++            }
++
+             async fn configure(
+                 &mut self,
+                 config: &#config_name,
+-- 
+2.56.1
+
