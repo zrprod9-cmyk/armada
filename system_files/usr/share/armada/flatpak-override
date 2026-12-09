@@ -8,3 +8,4 @@
 [Environment]
 VK_DRIVER_FILES=/usr/lib/aarch64-linux-gnu/GL/vulkan/icd.d
 __GLX_VENDOR_LIBRARY_NAME=armada
+MESA_SHADER_CACHE_MAX_SIZE=12G
