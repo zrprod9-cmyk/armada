@@ -83,7 +83,7 @@ export function createContentFixture({ games = [], autoLoad = false }: { games?:
     react,
     "./components/SleepLogs": { SleepLogs: "SleepLogs" },
     "./tabs/Settings": { Settings: "Settings", SshSetting: "SshSetting" },
-    "@decky/api": { toaster: { toast: () => {} } },
+    "@decky/api": { toaster: { toast: () => {} }, useQuickAccessVisible: () => true },
     "@decky/ui": { PanelSection: "PanelSection" },
     "./backend": {
       getConfig: () => request("full"), getInitialConfig: () => request("initial"), getStartupConfig: () => request("startup"),

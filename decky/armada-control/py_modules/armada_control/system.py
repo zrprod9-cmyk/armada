@@ -263,6 +263,9 @@ def get_sleep_logs_enabled():
     return enabled
 
 
+_SLEEP_LOG_DIR_CACHE = {"key": None, "directory": None}
+
+
 def sleep_log_directory():
     result = run_cmd([
         "busctl", "--json=short", "get-property", "org.freedesktop.systemd1",
@@ -290,13 +293,24 @@ def sleep_log_directory():
             key, separator, value = entry.partition("=")
             if not separator or values.get(key) == value:
                 values.pop(key, None)
+        if values.get(name):
+            directory = values[name]
+            return directory if Path(directory).is_absolute() else None
+        try:
+            st = SLEEP_LOG_HOOK_SOURCE.stat()
+            hook_sig = (str(SLEEP_LOG_HOOK_SOURCE), st.st_mtime_ns, st.st_size)
+        except OSError:
+            hook_sig = (str(SLEEP_LOG_HOOK_SOURCE), None, None)
+        if _SLEEP_LOG_DIR_CACHE["key"] == hook_sig:
+            return _SLEEP_LOG_DIR_CACHE["directory"]
         env = clean_env()
         env.pop(name, None)
-        if name in values:
-            env[name] = values[name]
         directory = subprocess.run(["/usr/bin/bash", str(SLEEP_LOG_HOOK_SOURCE), "report-directory"],
                                    capture_output=True, text=True, check=True, timeout=5, env=env).stdout.strip()
-        return directory if Path(directory).is_absolute() else None
+        resolved = directory if Path(directory).is_absolute() else None
+        _SLEEP_LOG_DIR_CACHE["key"] = hook_sig
+        _SLEEP_LOG_DIR_CACHE["directory"] = resolved
+        return resolved
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         return None
 

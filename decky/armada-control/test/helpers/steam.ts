@@ -15,6 +15,8 @@ export function createSteamFixture(tools = [experimental, stable]) {
   const launchOptionsWrites: string[] = [];
   let staleWrites = false;
   const failedWrites = new Set<number>();
+  let downloadCallback: ((paused: boolean, items: any[]) => void) | null = null;
+  let downloadUnregistered = false;
   const exports = loadModule("lib/steamCompat.ts", (id: string) => {
     if (id === "./protonPolicy") return protonPolicy;
     if (id === "./compatTools") return compatTools;
@@ -47,6 +49,12 @@ export function createSteamFixture(tools = [experimental, stable]) {
         },
         SetAppLaunchOptions: async (appid: number, value: string) => { launchWrites.push(appid); launchOptionsWrites.push(value); },
       },
+      Downloads: {
+        RegisterForDownloadItems: (callback: (paused: boolean, items: any[]) => void) => {
+          downloadCallback = callback;
+          return { unregister: () => { downloadUnregistered = true; downloadCallback = null; } };
+        },
+      },
     },
   } });
   function game(appid: number, tool = stable, priority = 0, type: number | null = 1) {
@@ -56,6 +64,8 @@ export function createSteamFixture(tools = [experimental, stable]) {
   }
   return { api: exports as typeof import("../../src/lib/steamCompat.ts"), game, writes, launchWrites, launchOptionsWrites, details,
     failedWrites,
+    notifyDownloads: (paused: boolean, items: any[]) => { downloadCallback?.(paused, items); },
+    isDownloadUnregistered: () => downloadUnregistered,
     notifySnapshot: (appid: number, value: any) => { for (const callback of listeners.get(appid) || []) callback(value); },
     lagWrites: () => { staleWrites = true; },
     publish: (appid: number, tool: string, priority: number) => {

@@ -20,6 +20,7 @@ const seeds: Record<string, any> = {
 function setup() {
   let config: any = null;
   let active = "Compatibility";
+  let visible = true;
   let state: any;
   const requests = new Map<string, Array<{ resolve: (value: any) => void; reject: (error: Error) => void }>>();
   const listeners = new Map<string, Set<() => void>>();
@@ -72,7 +73,7 @@ function setup() {
   const setConfig = (next: any) => { config = typeof next === "function" ? next(config) : next; };
   const render = () => {
     hooks.begin();
-    state = owner.useTabData(config, setConfig, active, host);
+    state = owner.useTabData(config, setConfig, active, host, visible);
     hooks.flush();
   };
   const settle = async () => { await new Promise((resolve) => setImmediate(resolve)); render(); };
@@ -81,6 +82,7 @@ function setup() {
     get state() { return state; }, requests, timers, listeners, settle, render,
     open: async () => { config = { tweaks: { global: {}, games: {} }, installedGames: [], rgbSupported: true }; render(); await settle(); },
     select: (tab: string) => { active = tab; render(); },
+    setVisible: (next: boolean) => { visible = next; render(); },
     view: (viewedGame: { appid: string; installed: boolean }) => { config = { ...config, viewedGame }; render(); },
     resolve: (name: string, index = 0, value = seeds[name]) => requests.get(name)![index].resolve(value),
     reject: (name: string) => requests.get(name)![0].reject(new Error("offline")),
@@ -173,5 +175,27 @@ test("completing an install refreshes the game list in place", async () => {
   await app.settle();
   assert.equal(app.state.library.value[0].appid, "1");
   assert.equal(app.timers.size, 1);
+  app.unmount();
+});
+
+test("closing quick access stops tab polling intervals and re-reads on reopen", async () => {
+  const app = setup();
+  await app.open();
+  for (const name of Object.keys(seeds)) app.resolve(name);
+  await app.settle();
+  assert.equal(app.timers.size, 1);
+  app.select("Settings");
+  assert.equal(app.timers.size, 1);
+  const readsBeforeHide = app.requests.get("getSleepLogsStatus")!.length;
+  app.setVisible(false);
+  assert.equal(app.timers.size, 0);
+  app.select("Profiles");
+  assert.equal(app.timers.size, 0);
+  app.setVisible(true);
+  assert.equal(app.timers.size, 1);
+  assert.ok(app.requests.get("getFansState")!.length >= 2);
+  app.select("Settings");
+  await app.settle();
+  assert.ok(app.requests.get("getSleepLogsStatus")!.length > readsBeforeHide);
   app.unmount();
 });

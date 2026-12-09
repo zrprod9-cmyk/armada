@@ -344,7 +344,6 @@ export function Compatibility({ state, ...props }: CompatibilityProps & { state:
       return JSON.stringify(next) === JSON.stringify(current.policy) ? current : { ...current, policy: next };
     });
   }, [setValue]);
-  useEffect(() => () => { void refresh(); }, [refresh]);
   if (loading && !previousValue.current) return <LoadingState label={t("common.loadingSettings")} />;
   if (!value && !loading) return <PanelSection>
     <SupportingText className="armada-note-error">{t("common.loadError")}: {error}</SupportingText>
