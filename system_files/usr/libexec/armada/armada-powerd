@@ -333,6 +333,13 @@ class ArmadaPower:
         self.scx_spec = None
         self.scx_failed = None
         self.scx_warned = set()
+        self.fan_enable_written = None
+        self.fan_pwm_written = None
+        self.fan_props_shown = {}
+        self.perf_state_sig = None
+        self.perf_state_cache = {}
+        self.gamescope_pids_cache = []
+        self.gamescope_scan_at = 0.0
         self.load_config()
         self.mode_profiles = {mode: self.default_profile for mode in MODES}
         self.discover()
@@ -552,6 +559,32 @@ class ArmadaPower:
                 continue
         print(f"armada-powerd: irq affinity {mask} ({moved} irqs)", file=sys.stderr)
 
+    def scx_active(self):
+        return bool(getattr(self, "scx_child", None) and self.scx_child.poll() is None)
+
+    def effective_cpu_governor(self, settings=None):
+        if self.scx_active():
+            return "schedutil"
+        if settings is None:
+            settings = self.profile_settings()
+        return settings["cpu_governor"]
+
+    def apply_cpu_governors(self, governor=None):
+        policies = getattr(self, "cpu_policies", ())
+        if not policies:
+            return
+        if governor is None:
+            if not getattr(self, "profile_config", None):
+                return
+            governor = self.profile_settings()["cpu_governor"]
+        for policy in policies:
+            self.write_governor(policy, governor)
+
+    def invalidate_fan_cache(self):
+        self.fan_enable_written = None
+        self.fan_pwm_written = None
+        self.fan_props_shown = {}
+
     def stop_scx(self):
         if not self.scx_child:
             return
@@ -575,6 +608,7 @@ class ArmadaPower:
             spec = (desired, "")
         else:
             spec = None
+        scx_stopped = False
         if self.scx_child and self.scx_child.poll() is not None:
             # sched_ext already fell back to EEVDF when the child died.
             print(f"armada-powerd: scx {self.scx_spec} exited "
@@ -582,16 +616,25 @@ class ArmadaPower:
             self.scx_failed = (self.scx_spec, time.monotonic() + 60)
             self.scx_child = None
             self.scx_spec = None
+            scx_stopped = True
         if spec == self.scx_spec:
+            if scx_stopped:
+                self.apply_cpu_governors()
             return
         # stop first: a backed-off request must fall back to EEVDF, never
         # leave a stale different scx running
+        was_active = self.scx_child is not None
         self.stop_scx()
+        scx_stopped = scx_stopped or was_active
         if spec is None:
+            if scx_stopped:
+                self.apply_cpu_governors()
             return
         # backoff only blocks re-trying the same failed spec
         failed = getattr(self, "scx_failed", None)
         if failed and failed[0] == spec and time.monotonic() < failed[1]:
+            if scx_stopped:
+                self.apply_cpu_governors()
             return
         binary = f"/usr/bin/scx_{spec[0]}"
         if not os.path.exists(binary):
@@ -599,6 +642,8 @@ class ArmadaPower:
                 self.scx_warned.add(binary)
                 print(f"armada-powerd: {binary} not installed; scheduler "
                       f"{spec[0]} unavailable", file=sys.stderr)
+            if scx_stopped:
+                self.apply_cpu_governors()
             return
         command = [binary]
         if spec[0] == "cosmos" and spec[1]:
@@ -609,15 +654,58 @@ class ArmadaPower:
             self.scx_child = subprocess.Popen(
                 command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.scx_spec = spec
+            self.apply_cpu_governors("schedutil")
             print(f"armada-powerd: started {' '.join(command)}", file=sys.stderr)
         except OSError as exc:
             print(f"armada-powerd: scx start failed: {exc}", file=sys.stderr)
             self.scx_failed = (spec, time.monotonic() + 60)
+            if scx_stopped:
+                self.apply_cpu_governors()
+
+    def read_cached_perf_state(self):
+        try:
+            st = armada_perf.STATE_FILE.stat()
+            sig = (st.st_mtime_ns, st.st_ino, st.st_size)
+        except OSError:
+            sig = None
+        if sig is None:
+            self.perf_state_sig = None
+            self.perf_state_cache = {}
+            return armada_perf.read_state(), True
+        if sig == getattr(self, "perf_state_sig", None):
+            return self.perf_state_cache, False
+        state = armada_perf.read_state()
+        self.perf_state_sig = sig
+        self.perf_state_cache = state
+        return state, True
+
+    def cached_gamescope_pids(self, force=False):
+        now = time.monotonic()
+        cached = getattr(self, "gamescope_pids_cache", [])
+        last_scan = getattr(self, "gamescope_scan_at", 0.0)
+        if not force and last_scan > 0.0 and now - last_scan < 30.0:
+            alive = True
+            for pid in cached:
+                comm = read_text(f"/proc/{pid}/comm")
+                if comm not in armada_perf.GAMESCOPE_COMMS:
+                    alive = False
+                    break
+            if alive:
+                return cached
+        pids = armada_perf.gamescope_pids()
+        self.gamescope_pids_cache = pids
+        self.gamescope_scan_at = now
+        return pids
 
     def perf_tick(self):
         try:
-            values = armada_perf.effective_state(armada_perf.read_state())
-            armada_perf.apply_gamescope(values)
+            state, changed = self.read_cached_perf_state()
+            values = armada_perf.effective_state(state)
+            pids = self.cached_gamescope_pids(force=changed)
+            try:
+                armada_perf.apply_gamescope(values, pids=pids)
+            except TypeError:
+                armada_perf.apply_gamescope(values)
             self.enforce_scheduler(values)
         except Exception as exc:
             print(f"armada-powerd: perf tick failed: {exc}", file=sys.stderr)
@@ -769,7 +857,9 @@ class ArmadaPower:
         # The kernel resets a governor's tunables whenever it is switched in,
         # so these are rewritten after every governor write.
         governor = read_text(path / "scaling_governor")
-        tunables = getattr(self, "system_config", {}).get("governor_tunables", {}).get(governor)
+        tunables = dict(getattr(self, "system_config", {}).get("governor_tunables", {}).get(governor) or {})
+        if governor == "schedutil" and self.scx_active() and "rate_limit_us" not in tunables:
+            tunables["rate_limit_us"] = "2000"
         if not tunables:
             return
         directory = path / governor
@@ -791,7 +881,7 @@ class ArmadaPower:
             freqs = self.cpu_available_freqs(policy)
             if not freqs:
                 continue
-            self.write_governor(policy, settings["cpu_governor"])
+            self.write_governor(policy, self.effective_cpu_governor(settings))
             write_text(policy / "scaling_min_freq", freqs[0])
             target = self.cpu_max_target(settings, self.policy_id(policy), freqs)
             write_text(policy / "scaling_max_freq", self.choose_at_most(freqs, target))
@@ -836,6 +926,7 @@ class ArmadaPower:
         if self.suspend_save:
             return
         self.suspended = True
+        self.invalidate_fan_cache()
         self.suspend_save = {"cpu": [], "gpu": {}}
         for policy in self.cpu_policies:
             freqs = self.cpu_available_freqs(policy)
@@ -863,6 +954,7 @@ class ArmadaPower:
     def resume(self):
         self.suspended = False
         self.smoothed_temp = 0.0
+        self.invalidate_fan_cache()
         if not self.suspend_save:
             self.apply_profile()
             self.fan_tick()
@@ -895,7 +987,9 @@ class ArmadaPower:
         if not freqs:
             return
         min_freq, max_freq = self.resolved_gpu_auto_limits()
-        write_text(self.gpu / "governor", "simple_ondemand")
+        available = read_text(self.gpu / "available_governors").split()
+        governor = "performance" if min_freq == max_freq and "performance" in available else "simple_ondemand"
+        write_text(self.gpu / "governor", governor)
         write_text(self.gpu / "min_freq", freqs[0])
         write_text(self.gpu / "max_freq", max_freq)
         write_text(self.gpu / "min_freq", min_freq)
@@ -982,14 +1076,18 @@ class ArmadaPower:
         return max(target, floor) if floor and external_power_online() else target
 
     def fan_tick(self):
-        self.perf_tick()
+        if not getattr(self, "suspended", False):
+            self.perf_tick()
         try:
             if not self.fan_pwm:
                 sd_notify("WATCHDOG=1")
                 return True
             settings = self.sync_fan_settings()
             if self.fan_enable and self.fan_enable.exists():
-                write_text(self.fan_enable, fan_enable_mode(self.fan_hwmon))
+                mode = fan_enable_mode(self.fan_hwmon)
+                if getattr(self, "fan_enable_written", None) != (self.fan_enable, mode):
+                    if write_text(self.fan_enable, mode):
+                        self.fan_enable_written = (self.fan_enable, mode)
 
             if self.suspended:
                 temp = self.read_temp_max()
@@ -1011,15 +1109,24 @@ class ArmadaPower:
                     next_pwm = max(target, self.last_pwm - settings["ramp_down"])
                 self.last_pwm = clamp(next_pwm, 0, settings["max_pwm"])
 
-            write_text(self.fan_pwm, self.last_pwm)
+            if getattr(self, "fan_pwm_written", None) != (self.fan_pwm, self.last_pwm):
+                if write_text(self.fan_pwm, self.last_pwm):
+                    self.fan_pwm_written = (self.fan_pwm, self.last_pwm)
             if self.connection:
-                self.emit_properties(
-                    {
-                        "FanPwm": GLib.Variant("u", self.last_pwm),
-                        "FanRpm": GLib.Variant("u", self.fan_rpm_value()),
-                        "Temperature": GLib.Variant("u", temp),
-                    }
-                )
+                shown = {
+                    "FanPwm": self.last_pwm,
+                    "FanRpm": self.fan_rpm_value(),
+                    "Temperature": temp,
+                }
+                prev = getattr(self, "fan_props_shown", {})
+                changed = {
+                    prop: GLib.Variant("u", value)
+                    for prop, value in shown.items()
+                    if prev.get(prop) != value
+                }
+                self.fan_props_shown = shown
+                if changed:
+                    self.emit_properties(changed)
             sd_notify("WATCHDOG=1")
         except Exception as exc:
             print(f"armada-powerd: fan tick failed: {exc}", file=sys.stderr)
@@ -1028,6 +1135,7 @@ class ArmadaPower:
         return True
 
     def fan_safe(self):
+        self.invalidate_fan_cache()
         if not self.fan_pwm:
             return
         if self.fan_enable and self.fan_enable.exists():
@@ -1364,6 +1472,7 @@ class ArmadaPower:
                 self.load_config()
                 self.discover()
                 self.apply_underclock_refs()
+                self.invalidate_fan_cache()
                 self.apply_profile()
                 self.apply_irq_affinity()
                 self.apply_sleep_charging_pwm()
@@ -1464,7 +1573,11 @@ class ArmadaPower:
         self, _connection, _sender, _path, _iface, _signal, params
     ):
         if not params.unpack()[0]:
+            self.smoothed_temp = 0.0
+            self.invalidate_fan_cache()
             self.apply_profile()
+            self.apply_sleep_charging_pwm()
+            self.fan_tick()
 
 
 def main():

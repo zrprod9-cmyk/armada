@@ -225,7 +225,7 @@ def _policy(tid):
         return -1
 
 
-def apply_gamescope(values):
+def apply_gamescope(values, pids=None):
     # RESET_ON_FORK covers negative nice in children but not affinity.
     nice = clamp(values.get("gamescopeNice", 0), GAMESCOPE_NICE_MIN, GAMESCOPE_NICE_MAX)
     cores = values.get("gamescopeCores") or None
@@ -233,17 +233,25 @@ def apply_gamescope(values):
     mask = set(cores) & all_cpus if cores else all_cpus
     if not mask:
         mask = all_cpus
-    for pid in gamescope_pids():
+    target_pids = gamescope_pids() if pids is None else pids
+    for pid in target_pids:
         for tid in process_tids(pid):
-            policy = _policy(tid)
             try:
+                raw_policy = os.sched_getscheduler(tid)
+                policy = raw_policy & ~os.SCHED_RESET_ON_FORK
                 if policy in (os.SCHED_OTHER, os.SCHED_BATCH):
-                    if nice < 0 and policy == os.SCHED_OTHER:
+                    if (
+                        nice < 0
+                        and policy == os.SCHED_OTHER
+                        and not (raw_policy & os.SCHED_RESET_ON_FORK)
+                    ):
                         os.sched_setscheduler(
                             tid, os.SCHED_OTHER | os.SCHED_RESET_ON_FORK,
                             os.sched_param(0))
-                    os.setpriority(os.PRIO_PROCESS, tid, nice)
-                os.sched_setaffinity(tid, mask)
+                    if os.getpriority(os.PRIO_PROCESS, tid) != nice:
+                        os.setpriority(os.PRIO_PROCESS, tid, nice)
+                if os.sched_getaffinity(tid) != mask:
+                    os.sched_setaffinity(tid, mask)
             except (OSError, PermissionError):
                 continue
         if mask != all_cpus:
@@ -256,6 +264,7 @@ def apply_gamescope(values):
                     continue
                 for tid in process_tids(child):
                     try:
-                        os.sched_setaffinity(tid, all_cpus)
+                        if os.sched_getaffinity(tid) == mask:
+                            os.sched_setaffinity(tid, all_cpus)
                     except OSError:
                         continue
