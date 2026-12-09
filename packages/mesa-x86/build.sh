@@ -68,7 +68,7 @@ endian = 'little'
 EOF
 
 # x86-64-v2 + SSE2 math (FEX translates SSE2 1:1 without slow AVX halves or x87)
-common=(--buildtype release --prefix /usr -Db_lto=true
+common=(--buildtype release --prefix /usr
     -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=msm
     -Dplatforms=x11,wayland -Dglx=disabled -Degl=disabled -Dgbm=disabled
     -Dopengl=false -Dllvm=disabled -Dallow-fallback-for=libdrm)
