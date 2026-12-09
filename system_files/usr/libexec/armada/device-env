@@ -81,12 +81,12 @@ fi
 case "${ARMADA_SOC_CLASS:-}" in
     SM7750)
         : "${ARMADA_LITTLE_CORES=0-2}"
-        : "${ARMADA_BIG_CORES=3-7}"
+        : "${ARMADA_BIG_CORES=7,3-6}"
         : "${ARMADA_PRIME_CORES=7}"
         ;;
     SM8250)
         : "${ARMADA_LITTLE_CORES=0-3}"
-        : "${ARMADA_BIG_CORES=4-7}"
+        : "${ARMADA_BIG_CORES=7,4-6}"
         : "${ARMADA_PRIME_CORES=7}"
         # references run SM8250 unrestricted; the A55s are too weak to
         # carry all IRQ handling
@@ -95,19 +95,19 @@ case "${ARMADA_SOC_CLASS:-}" in
         ;;
     SM8550)
         : "${ARMADA_LITTLE_CORES=0-2}"
-        : "${ARMADA_BIG_CORES=3-7}"
+        : "${ARMADA_BIG_CORES=7,5-6,3-4}"
         : "${ARMADA_PRIME_CORES=7}"
         : "${ARMADA_IRQ_CORES=0-2}"
         ;;
     SM8650)
         : "${ARMADA_LITTLE_CORES=0-1}"
-        : "${ARMADA_BIG_CORES=2-7}"
+        : "${ARMADA_BIG_CORES=7,2-6}"
         : "${ARMADA_PRIME_CORES=7}"
         : "${ARMADA_IRQ_CORES=0-1}"
         ;;
     SM8750)
         : "${ARMADA_LITTLE_CORES=}"
-        : "${ARMADA_BIG_CORES=0-7}"
+        : "${ARMADA_BIG_CORES=6-7,0-5}"
         : "${ARMADA_PRIME_CORES=6-7}"
         : "${ARMADA_IRQ_CORES=}"
         ;;
