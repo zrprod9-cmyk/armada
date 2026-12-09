@@ -408,3 +408,7 @@ CONFIG_CRYPTO_MD5=y
 CONFIG_CRYPTO_SHA1=y
 CONFIG_CRYPTO_SHA256=y
 CONFIG_CRYPTO_SHA512=y
+
+# ============== Timer frequency ==============
+CONFIG_HZ_1000=y
+# CONFIG_HZ_250 is not set
