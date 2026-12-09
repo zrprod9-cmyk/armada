@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 HWMON_ROOT = Path("/sys/class/hwmon")
-FAN_DEFAULTS = {"ramp_up": 36, "ramp_down": 6, "smoothing": 0.50, "min_pwm": 51}
+FAN_DEFAULTS = {"ramp_up": 64, "ramp_down": 6, "smoothing": 0.50, "min_pwm": 51}
 
 
 def normalize_fan_setting(key, raw, *, clamp_values=False):
