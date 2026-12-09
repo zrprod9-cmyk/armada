@@ -56,6 +56,10 @@ pkg-config = 'pkg-config'
 [properties]
 pkg_config_libdir = '/usr/lib32/pkgconfig:/usr/share/pkgconfig'
 
+[built-in options]
+c_args = ['-march=x86-64-v2', '-msse2', '-mfpmath=sse']
+cpp_args = ['-march=x86-64-v2', '-msse2', '-mfpmath=sse']
+
 [host_machine]
 system = 'linux'
 cpu_family = 'x86'
@@ -63,21 +67,20 @@ cpu = 'i686'
 endian = 'little'
 EOF
 
-# baseline -march like the rootfs userspace; FEX emulates AVX in slower 128-bit halves
-common=(--buildtype release --prefix /usr
+# x86-64-v2 + SSE2 math (FEX translates SSE2 1:1 without slow AVX halves or x87)
+common=(--buildtype release --prefix /usr -Db_lto=true
     -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=msm
     -Dplatforms=x11,wayland -Dglx=disabled -Degl=disabled -Dgbm=disabled
     -Dopengl=false -Dllvm=disabled -Dallow-fallback-for=libdrm)
-TOOLCHAIN_ID="${GUEST_BUILDER_IMAGE} ${GUEST_SNAPSHOT} -march=x86-64 ${common[*]}"
+TOOLCHAIN_ID="${GUEST_BUILDER_IMAGE} ${GUEST_SNAPSHOT} -march=x86-64-v2 -msse2 -mfpmath=sse ${common[*]}"
 build_turnip() {
     local id64 id32
     id64=$(/src/mesa/turnip-build-id.sh x86_64 "${TOOLCHAIN_ID}" "$1")
     id32=$(/src/mesa/turnip-build-id.sh i686 "${TOOLCHAIN_ID}" "$1")
-    CFLAGS='-march=x86-64' CXXFLAGS='-march=x86-64' \
+    CFLAGS='-march=x86-64-v2' CXXFLAGS='-march=x86-64-v2' \
         meson setup build-x86_64 --libdir lib "${common[@]}" -Dtu-build-id="${id64}"
     ninja -C build-x86_64
-    CFLAGS='-march=x86-64' CXXFLAGS='-march=x86-64' \
-        meson setup build-i686 --libdir lib32 --cross-file /tmp/cross32 "${common[@]}" -Dtu-build-id="${id32}"
+    meson setup build-i686 --libdir lib32 --cross-file /tmp/cross32 "${common[@]}" -Dtu-build-id="${id32}"
     ninja -C build-i686
 }
 stable_source=$(/src/mesa/turnip-build-id.sh source - "${SOURCE_SHA256}" /src/mesa/patches/*.patch)
