@@ -189,18 +189,39 @@ def select_mem_sleep(mode):
         MEM_SLEEP_PATH.write_text(f"{mode}\n", encoding="utf-8")
 
 
+_DEVICE_ENV_CACHE = {"key": None, "env": None}
+
+
+def _sleep_config_sig():
+    try:
+        st = SLEEP_CONFIG.stat()
+        return (st.st_mtime_ns, st.st_ino, st.st_size)
+    except OSError:
+        return None
+
+
+def invalidate_device_env_cache():
+    _DEVICE_ENV_CACHE["key"] = None
+    _DEVICE_ENV_CACHE["env"] = None
+
+
 def device_env():
+    key = (DEVICE_ENV, str(SLEEP_CONFIG), _sleep_config_sig())
+    if _DEVICE_ENV_CACHE["key"] == key and _DEVICE_ENV_CACHE["env"] is not None:
+        return dict(_DEVICE_ENV_CACHE["env"])
     result = subprocess.check_output([DEVICE_ENV], text=True, timeout=5)
     env = {}
     for line in result.splitlines():
         if "=" not in line:
             continue
-        key, value = line.split("=", 1)
+        key_name, value = line.split("=", 1)
         try:
-            env[key] = shlex.split(value)[0] if value else ""
+            env[key_name] = shlex.split(value)[0] if value else ""
         except ValueError:
-            env[key] = value
-    return env
+            env[key_name] = value
+    _DEVICE_ENV_CACHE["key"] = key
+    _DEVICE_ENV_CACHE["env"] = env
+    return dict(env)
 
 
 def bottom_screen_supported():
@@ -264,7 +285,11 @@ def bottom_screen_enabled():
 
 
 def secondary_backlight(env=None):
-    env = device_env() if env is None else env
+    if env is None:
+        try:
+            env = device_env()
+        except (OSError, subprocess.SubprocessError):
+            return None
     name = env.get("ARMADA_SECONDARY_BACKLIGHT", "")
     if not name or name in {".", ".."} or "/" in name:
         return None
@@ -336,12 +361,13 @@ def restore_bottom_screen_brightness(path=None):
     brightness = saved_bottom_screen_brightness()
     if brightness is None:
         return
-    path = path or secondary_backlight()
-    if read_backlight_brightness(path) == brightness:
+    if path is None:
+        path = secondary_backlight()
+    if path is None or read_backlight_brightness(path) == brightness:
         return
     try:
         apply_bottom_screen_brightness(brightness, path)
-    except RuntimeError:
+    except (RuntimeError, OSError, subprocess.SubprocessError):
         # The backlight may disappear temporarily while display sessions switch.
         pass
 
@@ -447,6 +473,7 @@ def action_set_sleep_mode(request):
 
     select_mem_sleep(value)
     write_sleep_config(value)
+    invalidate_device_env_cache()
     set_networkmanager_sleep_allowed(value != "fake")
     return {"value": value}
 
@@ -802,6 +829,7 @@ class PerfManager:
         self.pidfd_gen = 0
         self.env = armada_perf.device_env()
         self.auto_hdr = armada_auto_hdr.AutoHdrController(self.env, gamescope_control)
+        self.auto_hdr_desired = False
         state = armada_perf.read_state()
         override = state.get("override")
         if self.auto_hdr.supported and (
@@ -845,7 +873,15 @@ class PerfManager:
                 state["override"] = override
         if self.auto_hdr.active is not False:
             state["autoHdr"] = True
+        override = state.get("override")
+        self.auto_hdr_desired = bool(
+            self.auto_hdr.supported and self.pidfd is not None
+            and isinstance(override, dict) and override.get("autoHdr") is True
+        )
         armada_perf.write_state(state)
+
+    def needs_auto_hdr_retry(self):
+        return self.auto_hdr.supported and self.auto_hdr_desired != self.auto_hdr.active
 
     def auto_hdr_requested(self, settings):
         return self.auto_hdr.supported and armada_game_tweaks.hdr_mode(settings) == "auto"
@@ -856,6 +892,7 @@ class PerfManager:
         override = armada_perf.read_state().get("override")
         enabled = (self.pidfd is not None and isinstance(override, dict)
                    and override.get("autoHdr") is True)
+        self.auto_hdr_desired = bool(enabled)
         previous = self.auto_hdr.active
         if enabled == previous:
             return
@@ -949,6 +986,7 @@ class PerfManager:
         if self.arm_pidfd(session_pid):
             if self.auto_hdr_requested(merged):
                 override["autoHdr"] = True
+            self.auto_hdr_desired = bool(override.get("autoHdr") is True)
             state["override"] = override
             if self.auto_hdr.active is not False:
                 state["autoHdr"] = True
@@ -1099,8 +1137,9 @@ def main():
     SOCKET.parent.mkdir(parents=True, exist_ok=True)
     selector = selectors.DefaultSelector()
     PERF = PerfManager(selector)
-    bottom_screen_backlight = secondary_backlight()
-    restore_bottom_screen_brightness(bottom_screen_backlight)
+    bottom_screen_backlight = secondary_backlight(PERF.env)
+    if bottom_screen_backlight is not None:
+        restore_bottom_screen_brightness(bottom_screen_backlight)
     # Root-only socket; config rendering still belongs to the plugin client.
     control = bind_socket(SOCKET, 0o600)
     session = bind_socket(SESSION_SOCKET, 0o660, group="armada")
@@ -1116,10 +1155,22 @@ def main():
     selector.register(control, selectors.EVENT_READ, accept_control)
     selector.register(session, selectors.EVENT_READ, accept_session)
     while True:
-        for key, _events in selector.select(BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL):
+        timeout = (
+            BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL
+            if bottom_screen_backlight is not None or PERF.needs_auto_hdr_retry()
+            else None
+        )
+        for key, _events in selector.select(timeout):
             key.data()
-        PERF.retry_auto_hdr()
-        restore_bottom_screen_brightness(bottom_screen_backlight)
+        try:
+            PERF.retry_auto_hdr()
+        except Exception as exc:
+            print(f"armada-control: auto-hdr retry failed: {exc}", file=sys.stderr)
+        if bottom_screen_backlight is not None:
+            try:
+                restore_bottom_screen_brightness(bottom_screen_backlight)
+            except Exception as exc:
+                print(f"armada-control: bottom brightness restore failed: {exc}", file=sys.stderr)
 
 
 def handle(request):

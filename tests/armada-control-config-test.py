@@ -373,6 +373,58 @@ class DaemonProbeTest(unittest.TestCase):
         discover.assert_not_called()
         apply.assert_not_called()
 
+    def test_device_env_timeout_in_brightness_restore_is_safe(self):
+        import subprocess
+        control = self.control
+        with (
+            patch.object(control, "saved_bottom_screen_brightness", return_value=50),
+            patch.object(control, "device_env", side_effect=subprocess.TimeoutExpired("device-env", 5)),
+            patch.object(control, "apply_bottom_screen_brightness") as apply,
+        ):
+            control.restore_bottom_screen_brightness()
+        apply.assert_not_called()
+
+    def test_device_env_cache_and_sleep_config_invalidation(self):
+        import subprocess
+        control = self.control
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = Path(directory) / "sleep.conf"
+            cfg.write_text("suspend_mode=s2idle\n")
+            calls = []
+            def fake_out(*_a, **_kw):
+                calls.append(1)
+                return f"ARMADA_SUSPEND_MODE={'fake' if len(calls) > 1 else 's2idle'}\n"
+            control.invalidate_device_env_cache()
+            with (
+                patch.object(control, "SLEEP_CONFIG", cfg),
+                patch.object(subprocess, "check_output", side_effect=fake_out),
+            ):
+                first = control.device_env()
+                second = control.device_env()
+                self.assertEqual(first, {"ARMADA_SUSPEND_MODE": "s2idle"})
+                self.assertEqual(second, {"ARMADA_SUSPEND_MODE": "s2idle"})
+                self.assertEqual(len(calls), 1)
+                control.invalidate_device_env_cache()
+                third = control.device_env()
+                self.assertEqual(third, {"ARMADA_SUSPEND_MODE": "fake"})
+                self.assertEqual(len(calls), 2)
+            control.invalidate_device_env_cache()
+
+    def test_perf_manager_auto_hdr_retry_needed_only_when_diverged(self):
+        control = self.control
+        perf = control.PerfManager.__new__(control.PerfManager)
+        perf.auto_hdr = type("StubAutoHdr", (), {"supported": True, "active": False})()
+        perf.auto_hdr_desired = False
+        self.assertFalse(perf.needs_auto_hdr_retry())
+        perf.auto_hdr_desired = True
+        self.assertTrue(perf.needs_auto_hdr_retry())
+        perf.auto_hdr.active = True
+        self.assertFalse(perf.needs_auto_hdr_retry())
+        perf.auto_hdr.supported = False
+        perf.auto_hdr_desired = True
+        perf.auto_hdr.active = False
+        self.assertFalse(perf.needs_auto_hdr_retry())
+
 
 if __name__ == "__main__":
     unittest.main()

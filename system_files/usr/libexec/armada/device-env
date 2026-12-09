@@ -7,7 +7,10 @@ source "$device_dir/defaults.conf"
 
 model=${ARMADA_MODEL:-}
 if [[ -z "$model" ]]; then
-    model=$(tr -d '\0' </sys/firmware/devicetree/base/model 2>/dev/null || true)
+    IFS= read -r -d '' model </sys/firmware/devicetree/base/model 2>/dev/null || true
+    while [[ "$model" == *$'\n' ]]; do
+        model=${model%$'\n'}
+    done
 fi
 case "$model" in
     "AYANEO Pocket EVO") profile=ayaneo-pocket-evo ;;
@@ -62,7 +65,7 @@ if [[ -r "$sleep_config" ]]; then
     done <"$sleep_config"
 fi
 if [[ "${ARMADA_SUSPEND_MODE:-s2idle}" == "s2idle" ]] &&
-    ! grep -qw s2idle <<<"$mem_sleep_modes"; then
+    [[ ! "$mem_sleep_modes" =~ (^|[[:space:]])\[?s2idle\]?([[:space:]]|$) ]]; then
     ARMADA_SUSPEND_MODE=fake
 fi
 
