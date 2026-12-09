@@ -74,9 +74,11 @@ sed -i \
 
 # Fail in case spec is invalid
 rpmspec -P "${SPEC}" >/dev/null
-rpmspec -P "${SPEC}" | grep -Fq -- "${ARMADA_MARCH}"
 
 dnf -y builddep "${SPEC}"
+rpmspec -P "${SPEC}" >/tmp/gamescope.spec.expanded
+grep -Fq -- "${ARMADA_MARCH}" /tmp/gamescope.spec.expanded
+rm -f /tmp/gamescope.spec.expanded
 anda build --rpm-builder=rpmbuild "${PKG}/pkg"
 
 cp /tmp/packages/anda-build/rpm/rpms/*.rpm /work/out/
