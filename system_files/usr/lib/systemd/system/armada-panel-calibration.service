@@ -1,5 +1,6 @@
 [Unit]
 Description=Apply Armada Panel Calibration
+ConditionPathExistsGlob=/sys/bus/mipi-dsi/devices/*/frame_len_120
 After=systemd-modules-load.service
 Before=display-manager.service
 
