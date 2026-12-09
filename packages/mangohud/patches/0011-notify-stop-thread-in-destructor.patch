@@ -1,0 +1,105 @@
+From 7fe186a183a701193f86e07ea1a5635d9f4b6c4e Mon Sep 17 00:00:00 2001
+From: zrprod9-cmyk <zrprod9-cmyk@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 10:50:08 +0100
+Subject: [PATCH] notify: stop notifier thread on shutdown and in destructor
+
+mangoapp calls start_notifier(notifier) in main() and never stops it,
+so exiting triggers std::terminate() on the still-joinable std::thread
+and crashes during session teardown. Stop notifier before leaving
+main(), make quit atomic and stop_notifier() idempotent, and join the
+thread inside ~notify_thread().
+---
+ src/app/main.cpp |  1 +
+ src/notify.cpp   | 19 +++++++++++--------
+ src/notify.h     | 12 ++++++++----
+ 3 files changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/src/app/main.cpp b/src/app/main.cpp
+index c1cdeed..5b3107a 100644
+--- a/src/app/main.cpp
++++ b/src/app/main.cpp
+@@ -468,6 +468,7 @@ int main(int, char**)
+     }
+ 
+     // Cleanup
++    stop_notifier(notifier);
+     shutdown(window);
+ 
+     glfwTerminate();
+diff --git a/src/notify.cpp b/src/notify.cpp
+index 0e07c71..92415c0 100644
+--- a/src/notify.cpp
++++ b/src/notify.cpp
+@@ -42,6 +42,9 @@ static void fileChanged(notify_thread *nt) {
+ 
+ bool start_notifier(notify_thread& nt)
+ {
++    stop_notifier(nt);
++    nt.quit = false;
++
+     nt.fd = inotify_init1(IN_NONBLOCK);
+     if (nt.fd < 0) {
+         SPDLOG_ERROR("inotify_init1 failed: {}", strerror(errno));
+@@ -55,21 +58,21 @@ bool start_notifier(notify_thread& nt)
+         return false;
+     }
+ 
+-    if (nt.thread.joinable())
+-        nt.thread.join();
+     nt.thread = std::thread(fileChanged, &nt);
+     return true;
+ }
+ 
+ void stop_notifier(notify_thread& nt)
+ {
+-    if (nt.fd < 0)
+-        return;
+-
+     nt.quit = true;
+     if (nt.thread.joinable())
+         nt.thread.join();
+-    inotify_rm_watch(nt.fd, nt.wd);
+-    close(nt.fd);
+-    nt.fd = -1;
++    if (nt.fd >= 0) {
++        if (nt.wd >= 0) {
++            inotify_rm_watch(nt.fd, nt.wd);
++            nt.wd = -1;
++        }
++        close(nt.fd);
++        nt.fd = -1;
++    }
+ }
+diff --git a/src/notify.h b/src/notify.h
+index 559bda4..0d7a2f4 100644
+--- a/src/notify.h
++++ b/src/notify.h
+@@ -2,20 +2,24 @@
+ #ifndef MANGOHUD_NOTIFY_H
+ #define MANGOHUD_NOTIFY_H
+ 
++#include <atomic>
+ #include <thread>
+ #include <mutex>
+ #include "overlay_params.h"
+ 
++struct notify_thread;
++bool start_notifier(notify_thread& nt);
++void stop_notifier(notify_thread& nt);
++
+ struct notify_thread
+ {
+     int fd = -1, wd = -1;
+     overlay_params *params = nullptr;
+-    bool quit = false;
++    std::atomic<bool> quit{false};
+     std::mutex mutex;
+     std::thread thread;
+-};
+ 
+-bool start_notifier(notify_thread& nt);
+-void stop_notifier(notify_thread& nt);
++    ~notify_thread() { stop_notifier(*this); }
++};
+ 
+ #endif //MANGOHUD_NOTIFY_H

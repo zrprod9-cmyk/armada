@@ -28,3 +28,6 @@ to a commit, or `armada` if it's original; a URL source with no `notes` is verba
   https://github.com/flightlessmango/MangoHud/pull/2073. Armada uses the
   process GPU memory for the VRAM row, since msm has no system-wide VRAM
   counter.
+- `patches/0011-notify-stop-thread-in-destructor.patch`
+  source: armada
+  notes: `mangoapp` starts `notifier` in `main()` without calling `stop_notifier()`, so exiting runs `std::terminate()` on a joinable `std::thread` and triggers coredumps during session teardown. Stop `notifier` before returning from `main()`, make `quit` atomic and `stop_notifier()` idempotent, and join inside `~notify_thread()`.
