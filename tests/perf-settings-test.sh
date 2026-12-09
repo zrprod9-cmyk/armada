@@ -1530,7 +1530,7 @@ try:
     scx.scx_warned = set()
 
     scx.enforce_scheduler({"scheduler": "lavd"})
-    lavd_command = ["/usr/bin/scx_lavd", "--pinned-slice-us", "500", "--dd-max-wait-us", "0"]
+    lavd_command = ["/usr/bin/scx_lavd", "--autopilot", "--pinned-slice-us", "500", "--dd-max-wait-us", "0"]
     check("lavd started", FakeProc.launched[-1] == lavd_command)
     scx.enforce_scheduler({"scheduler": "lavd"})
     check("same spec not restarted", len(FakeProc.launched) == 1)
@@ -1539,7 +1539,7 @@ try:
     scx.scx_child.returncode = 1
     scx.enforce_scheduler({"scheduler": "cosmos", "schedulerDomain": [3, 4, 5, 6, 7]})
     check("switch after crash starts immediately",
-          FakeProc.launched[-1] == ["/usr/bin/scx_cosmos", "--primary-domain", "3-7"])
+          FakeProc.launched[-1] == ["/usr/bin/scx_cosmos", "-P", "-c", "70", "-p", "100", "--primary-domain", "3-7"])
 
     # crash cosmos, retrying the SAME spec is backed off
     scx.scx_child.returncode = 1
@@ -1561,6 +1561,18 @@ try:
     scx.enforce_scheduler({"scheduler": "lavd"})  # lavd still backed off
     check("mismatched scheduler stopped during backoff",
           scx.scx_child is None and scx.scx_spec is None)
+    scx.scx_failed = None
+    scx.enforce_scheduler({"scheduler": "cosmos"})
+    check("cosmos without domain uses preferred idle scan",
+          FakeProc.launched[-1] == ["/usr/bin/scx_cosmos", "-P", "-c", "70", "-p", "100"])
+    scx.profile = "performance"
+    scx.enforce_scheduler({"scheduler": "lavd"})
+    check("lavd performance profile passes --performance",
+          FakeProc.launched[-1] == ["/usr/bin/scx_lavd", "--performance", "--pinned-slice-us", "500", "--dd-max-wait-us", "0"])
+    scx.profile = "eco"
+    scx.enforce_scheduler({"scheduler": "lavd"})
+    check("lavd eco profile passes --powersave",
+          FakeProc.launched[-1] == ["/usr/bin/scx_lavd", "--powersave", "--pinned-slice-us", "500", "--dd-max-wait-us", "0"])
 finally:
     powerd.subprocess.Popen = real_popen
     powerd.os.path.exists = real_exists
