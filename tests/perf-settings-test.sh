@@ -623,6 +623,7 @@ try:
         os.environ.pop(key, None)
     launch.apply_perf({"cores": "big", "scheduler": "cosmos"}, None)
     check("cosmos skips hard mask", os.sched_getaffinity(0) == set(ap.online_cpus()))
+    check("cosmos skips Wine topology", all(key not in os.environ for key in topology_keys))
     # a malformed env name must not abort the rest of the launch path
     os.sched_setaffinity(0, restricted)
     os.environ.pop("GOODVAR", None)
