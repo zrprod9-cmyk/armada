@@ -50,6 +50,9 @@ Patches apply in path order: directories by name, then files by name.
   notes: plugin set from Proton-CachyOS, without adaptivedemux2
 - `patches/proton/0008-proton-Install-game-fix-prerequisites-before-the-game.patch`
   source: armada
+- `patches/proton/0009-build-Build-DXVK-DXVK-Sarek-and-vkd3d-proton-with-re.patch`
+  source: armada
+  notes: enables -Db_ndebug=true, -O3, strict aliasing, and fp16+dotprod for aarch64/arm64ec
 - `patches/vkd3d-proton/0001-vkd3d-Grant-up-to-feature-level-12_2-on-Turnip.patch`
   source: armada
 - `patches/vkd3d-proton/0002-vkd3d-Enable-fair-scheduling-for-UE5-Nanite-culling.patch`
