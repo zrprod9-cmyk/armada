@@ -141,3 +141,19 @@ systemctl mask flatpak-add-fedora-repos.service
 
 # No CEC hardware on any Armada device.
 systemctl --global mask steamos-manager-configure-cecd.service
+
+# Enterprise identity, crash-reporting, SMART, and software RAID/LVM daemons
+# enabled by the Fedora base image are unused on Armada handhelds. Keep
+# nfs-client.target available for users who mount NFS shares manually.
+systemctl mask \
+    abrtd.service \
+    abrt-oops.service \
+    abrt-vmcore.service \
+    abrt-xorg.service \
+    smartd.service \
+    sssd.service \
+    lvm2-monitor.service \
+    lvm2-lvmpolld.socket \
+    lvm-devices-import.path \
+    lvm-devices-import.service \
+    mdmonitor.service
