@@ -3,6 +3,7 @@ import fcntl
 import json
 import struct
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -91,6 +92,8 @@ STICK_KEYS = {"left_stick": ("left_x", "left_y"), "right_stick": ("right_x", "ri
 TRIGGER_KEYS = ("left_trigger", "right_trigger")
 _inputplumber_events_cache = {"time": 0, "events": []}
 _calibration_session_token = None
+_session_lock = threading.RLock()
+_closed_tokens = set()
 _session_device = None
 _session_fd = None
 _ranges_stale = False
@@ -345,67 +348,75 @@ def open_session_device():
     # Resolve the controller once per modal session and hold the fd open so each
     # ~50ms poll is a couple of ioctls, not a fresh device-enumeration + open.
     global _session_device, _session_fd
-    close_session_device()
-    event = calibration_event()
-    if not event:
-        return None
-    try:
-        _session_fd = open(event["path"], "rb", buffering=0)
-        _session_device = event
-    except OSError:
-        _session_fd = None
-        _session_device = None
-    return _session_device
+    with _session_lock:
+        close_session_device()
+        event = calibration_event()
+        if not event:
+            return None
+        try:
+            _session_fd = open(event["path"], "rb", buffering=0)
+            _session_device = event
+        except OSError:
+            _session_fd = None
+            _session_device = None
+        return _session_device
 
 
 def close_session_device():
     global _session_device, _session_fd
-    if _session_fd is not None:
-        try:
-            _session_fd.close()
-        except OSError:
-            pass
-    _session_fd = None
-    _session_device = None
+    with _session_lock:
+        if _session_fd is not None:
+            try:
+                _session_fd.close()
+            except OSError:
+                pass
+        _session_fd = None
+        _session_device = None
 
 
 def controller_state():
-    state = read_controller_state()
-    if _recording is not None and state.get("supported"):
-        _recording.sample(state["controls"], time.monotonic())
-        state["progress"] = _recording.progress()
-    return state
+    with _session_lock:
+        state = read_controller_state()
+        if _recording is not None and state.get("supported"):
+            _recording.sample(state["controls"], time.monotonic())
+            state["progress"] = _recording.progress()
+        return state
 
 
 def read_controller_state():
-    if _session_fd is not None and _session_device is not None:
+    with _session_lock:
+        fd = _session_fd
+        dev = _session_device
+        if fd is not None and dev is not None:
+            try:
+                return build_state(
+                    dev,
+                    read_backend_controls(fd.fileno(), event_backend(dev)),
+                )
+            except (ValueError, AttributeError):
+                # The session closed under this read.
+                pass
+            except OSError:
+                # Node went away (device re-registered); re-resolve once.
+                if open_session_device() and _session_fd is not None:
+                    fd = _session_fd
+                    dev = _session_device
+                    try:
+                        return build_state(
+                            dev,
+                            read_backend_controls(fd.fileno(), event_backend(dev)),
+                        )
+                    except OSError:
+                        close_session_device()
+        event = calibration_event()
+        if not event:
+            return {"supported": False, "reason": "No controller input device found", "controls": {}, "event": None}
         try:
-            return build_state(
-                _session_device,
-                read_backend_controls(_session_fd.fileno(), event_backend(_session_device)),
-            )
-        except ValueError:
-            # The session closed under this read.
-            pass
-        except OSError:
-            # Node went away (device re-registered); re-resolve once.
-            if open_session_device() and _session_fd is not None:
-                try:
-                    return build_state(
-                        _session_device,
-                        read_backend_controls(_session_fd.fileno(), event_backend(_session_device)),
-                    )
-                except OSError:
-                    close_session_device()
-    event = calibration_event()
-    if not event:
-        return {"supported": False, "reason": "No controller input device found", "controls": {}, "event": None}
-    try:
-        with open(event["path"], "rb", buffering=0) as f:
-            controls = read_backend_controls(f.fileno(), event_backend(event))
-    except OSError as exc:
-        return {"supported": False, "reason": str(exc), "controls": {}, "event": event}
-    return build_state(event, controls)
+            with open(event["path"], "rb", buffering=0) as f:
+                controls = read_backend_controls(f.fileno(), event_backend(event))
+        except OSError as exc:
+            return {"supported": False, "reason": str(exc), "controls": {}, "event": event}
+        return build_state(event, controls)
 
 
 def read_calibration_params(backend=None):
@@ -453,33 +464,34 @@ def stick_defaults(event, backend):
 
 def reset_calibration_params():
     global _ranges_stale, _recording
-    _recording = None
-    event = calibration_event()
-    backend = calibration_backend(event)
-    if backend is None:
-        raise RuntimeError("controller calibration is not supported on this device")
-    params = {}
-    axis_range, axis_deadzone = stick_defaults(event, backend)
-    trigger_deadzone = {"trigger_left": 0, "trigger_right": 0}
-    if backend == "rsinput":
-        trigger_deadzone["trigger_left"] = device_tree_u32(event, "trigger-left-deadzone") or 0
-        trigger_deadzone["trigger_right"] = device_tree_u32(event, "trigger-right-deadzone") or 0
-    for axis in ("axis_leftx", "axis_lefty", "axis_rightx", "axis_righty"):
-        params[f"{axis}_min"] = -axis_range
-        params[f"{axis}_center"] = 0
-        params[f"{axis}_max"] = axis_range
-        params[f"{axis}_deadzone"] = axis_deadzone
-        params[f"{axis}_antideadzone"] = 0
-    for trigger in ("trigger_left", "trigger_right"):
-        params[f"{trigger}_max"] = TRIGGER_DEFAULT_MAX[backend][trigger]
-        params[f"{trigger}_deadzone"] = trigger_deadzone[trigger]
-        params[f"{trigger}_antideadzone"] = 0
-    params["backend"] = backend
-    params["version"] = CALIBRATION_VERSION
-    params["calibrated"] = False
-    call("write_config", name="calibration", text=json.dumps(params, indent=2, sort_keys=True) + "\n")
-    _ranges_stale = True
-    return calibration_status()
+    with _session_lock:
+        _recording = None
+        event = calibration_event()
+        backend = calibration_backend(event)
+        if backend is None:
+            raise RuntimeError("controller calibration is not supported on this device")
+        params = {}
+        axis_range, axis_deadzone = stick_defaults(event, backend)
+        trigger_deadzone = {"trigger_left": 0, "trigger_right": 0}
+        if backend == "rsinput":
+            trigger_deadzone["trigger_left"] = device_tree_u32(event, "trigger-left-deadzone") or 0
+            trigger_deadzone["trigger_right"] = device_tree_u32(event, "trigger-right-deadzone") or 0
+        for axis in ("axis_leftx", "axis_lefty", "axis_rightx", "axis_righty"):
+            params[f"{axis}_min"] = -axis_range
+            params[f"{axis}_center"] = 0
+            params[f"{axis}_max"] = axis_range
+            params[f"{axis}_deadzone"] = axis_deadzone
+            params[f"{axis}_antideadzone"] = 0
+        for trigger in ("trigger_left", "trigger_right"):
+            params[f"{trigger}_max"] = TRIGGER_DEFAULT_MAX[backend][trigger]
+            params[f"{trigger}_deadzone"] = trigger_deadzone[trigger]
+            params[f"{trigger}_antideadzone"] = 0
+        params["backend"] = backend
+        params["version"] = CALIBRATION_VERSION
+        params["calibrated"] = False
+        call("write_config", name="calibration", text=json.dumps(params, indent=2, sort_keys=True) + "\n")
+        _ranges_stale = True
+        return calibration_status()
 
 
 class Hold:
@@ -691,52 +703,45 @@ def calibration_status():
 
 def start_recording():
     global _recording
-    _recording = None
-    state = read_controller_state()
-    backend = state.get("backend") if state.get("canApply") else None
-    if backend not in CALIBRATION_BACKENDS:
-        raise RuntimeError("controller calibration is not supported on this device")
-    _recording = Recording(read_calibration_params(backend))
-    return controller_state()
+    with _session_lock:
+        _recording = None
+        state = read_controller_state()
+        backend = state.get("backend") if state.get("canApply") else None
+        if backend not in CALIBRATION_BACKENDS:
+            raise RuntimeError("controller calibration is not supported on this device")
+        _recording = Recording(read_calibration_params(backend))
+        return controller_state()
 
 
 def save_calibration():
     global _ranges_stale, _recording
-    state = read_controller_state()
-    backend = state.get("backend") if state.get("canApply") else None
-    if backend not in CALIBRATION_BACKENDS:
-        raise RuntimeError("controller calibration is not supported on this device")
-    capture = _recording.capture() if _recording is not None else {}
-    if not capture:
-        raise RuntimeError("nothing was calibrated")
-    current = read_calibration_params(backend)
-    if any(name not in current for name in CALIBRATION_PARAMS):
-        # Untouched controls are saved from these; a partial read would drop them at boot.
-        raise RuntimeError("could not read the current controller calibration")
-    event = state.get("event") or {}
-    _, stick_deadzone = stick_defaults(event, backend)
-    params = calibration_from_capture(capture, current, stick_deadzone, inverted_axes(event, backend))
-    params["backend"] = backend
-    params["version"] = CALIBRATION_VERSION
-    params["calibrated"] = True
-    params["calibratedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    call("write_config", name="calibration", text=json.dumps(params, indent=2, sort_keys=True) + "\n")
-    _ranges_stale = True
-    _recording = None
-    return calibration_status()
+    with _session_lock:
+        state = read_controller_state()
+        backend = state.get("backend") if state.get("canApply") else None
+        if backend not in CALIBRATION_BACKENDS:
+            raise RuntimeError("controller calibration is not supported on this device")
+        capture = _recording.capture() if _recording is not None else {}
+        if not capture:
+            raise RuntimeError("nothing was calibrated")
+        current = read_calibration_params(backend)
+        if any(name not in current for name in CALIBRATION_PARAMS):
+            # Untouched controls are saved from these; a partial read would drop them at boot.
+            raise RuntimeError("could not read the current controller calibration")
+        event = state.get("event") or {}
+        _, stick_deadzone = stick_defaults(event, backend)
+        params = calibration_from_capture(capture, current, stick_deadzone, inverted_axes(event, backend))
+        params["backend"] = backend
+        params["version"] = CALIBRATION_VERSION
+        params["calibrated"] = True
+        params["calibratedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        call("write_config", name="calibration", text=json.dumps(params, indent=2, sort_keys=True) + "\n")
+        _ranges_stale = True
+        _recording = None
+        return calibration_status()
 
 
-def begin_session(token=None):
-    global _calibration_session_token
-    _calibration_session_token = str(token or "default")
-    open_session_device()
-    return begin_calibration_intercept()
-
-
-def end_session(token=None):
+def _end_session_locked():
     global _calibration_session_token, _ranges_stale, _recording
-    if _calibration_session_token != str(token or "default"):
-        return False
     _calibration_session_token = None
     _recording = None
     close_session_device()
@@ -746,3 +751,38 @@ def end_session(token=None):
         call("reload_input_ranges")
         _ranges_stale = False
     return ended
+
+
+def begin_session(token=None):
+    global _calibration_session_token
+    with _session_lock:
+        tok = str(token or "default")
+        if tok in _closed_tokens:
+            _closed_tokens.discard(tok)
+            return False
+        _calibration_session_token = tok
+        open_session_device()
+        return begin_calibration_intercept()
+
+
+def end_session(token=None):
+    with _session_lock:
+        tok = str(token or "default")
+        if _calibration_session_token != tok:
+            if len(_closed_tokens) >= 64:
+                _closed_tokens.clear()
+            _closed_tokens.add(tok)
+            return False
+        return _end_session_locked()
+
+
+def force_end_session():
+    with _session_lock:
+        if (
+            _calibration_session_token is None
+            and _session_fd is None
+            and _recording is None
+            and not _ranges_stale
+        ):
+            return False
+        return _end_session_locked()

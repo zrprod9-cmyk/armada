@@ -103,6 +103,7 @@ function CalibrationModal({ closeModal, onChanged }: {
   const [state, setState] = useState<CalibrationState | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const sessionToken = useRef(`${Date.now()}-${Math.random()}`);
+  const beginPromise = useRef<Promise<unknown>>(Promise.resolve());
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const busyRef = useRef(false);
@@ -136,9 +137,11 @@ function CalibrationModal({ closeModal, onChanged }: {
   // or just viewing calibration) doesn't leak to Steam behind it.
   useEffect(() => {
     const token = sessionToken.current;
-    beginCalibrationSession(token).catch(() => {});
+    beginPromise.current = beginCalibrationSession(token).catch(() => {});
     return () => {
-      endCalibrationSession(token).catch(() => {});
+      void beginPromise.current.finally(() => {
+        endCalibrationSession(token).catch(() => {});
+      });
     };
   }, []);
 
@@ -158,6 +161,7 @@ function CalibrationModal({ closeModal, onChanged }: {
     exclusive(async () => {
       // Ending the session restarts InputPlumber after a change; stay open until the controller is back.
       setClosing(true);
+      await beginPromise.current;
       await endCalibrationSession(sessionToken.current).catch(() => {});
       closeModal?.();
     });
