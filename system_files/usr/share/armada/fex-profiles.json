@@ -8,7 +8,9 @@
         "Multiblock": "1",
         "VectorTSOEnabled": "0",
         "MemcpySetTSOEnabled": "0",
-        "HalfBarrierTSOEnabled": "1"
+        "HalfBarrierTSOEnabled": "1",
+        "MaxInst": "500",
+        "DiskCache": "1"
       }
     },
     "fast": {
@@ -19,7 +21,9 @@
         "Multiblock": "1",
         "VectorTSOEnabled": "0",
         "MemcpySetTSOEnabled": "0",
-        "HalfBarrierTSOEnabled": "0"
+        "HalfBarrierTSOEnabled": "0",
+        "MaxInst": "500",
+        "DiskCache": "1"
       }
     },
     "compatible": {

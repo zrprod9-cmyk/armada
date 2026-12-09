@@ -235,7 +235,8 @@ sed -i FEXCore/Source/CMakeLists.txt \
 %build
 %cmake -G Ninja \
     -DCMAKE_BUILD_TYPE=release \
-    -DTUNE_CPU=cortex-a78 \
+    -DTUNE_ARCH=armv8.2-a+fp16+dotprod+i8mm \
+    -DTUNE_CPU=none \
     -DENABLE_OFFLINE_TELEMETRY=OFF \
 %ifarch %{x86_64}
     -DENABLE_X86_HOST_DEBUG=ON \
