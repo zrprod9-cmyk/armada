@@ -2,6 +2,7 @@
 Description=Armada USB MTP file transfer
 After=local-fs.target systemd-modules-load.service
 RequiresMountsFor=/var/home/armada
+Conflicts=sleep.target
 
 [Service]
 Type=notify

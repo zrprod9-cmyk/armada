@@ -17,7 +17,7 @@ unbind() {
     if [[ -s "$role_state" ]]; then
         role_path="$(sed -n '1p' "$role_state" || true)"
         previous_role="$(sed -n '2p' "$role_state" || true)"
-        if [[ -w "$role_path" && -n "$previous_role" ]]; then
+        if [[ -w "$role_path" && -n "$previous_role" && "$previous_role" != "device" && "$(<"$role_path")" == "device" ]]; then
             printf '%s' "$previous_role" > "$role_path" || :
         fi
         rm -f "$role_state" || :
@@ -110,8 +110,12 @@ case "${1:-}" in
         fi
         if [[ -n "$role_path" ]]; then
             previous_role="$(<"$role_path")"
-            printf '%s\n%s\n' "$role_path" "$previous_role" > "$role_state"
-            printf 'device' > "$role_path"
+            if [[ "$previous_role" != "device" ]]; then
+                printf '%s\n%s\n' "$role_path" "$previous_role" > "$role_state"
+                printf 'device' > "$role_path"
+            else
+                rm -f "$role_state" || :
+            fi
         fi
         printf '%s' "$udc_name" > "$gadget/UDC"
         ;;
