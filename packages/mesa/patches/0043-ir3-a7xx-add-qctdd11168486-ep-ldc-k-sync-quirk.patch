@@ -29,10 +29,10 @@ Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47044>
  4 files changed, 12 insertions(+)
 
 diff --git a/src/freedreno/common/freedreno_dev_info.h b/src/freedreno/common/freedreno_dev_info.h
-index 5247f88..e93a605 100644
+index 46b3789..5d4ed3b 100644
 --- a/src/freedreno/common/freedreno_dev_info.h
 +++ b/src/freedreno/common/freedreno_dev_info.h
-@@ -536,6 +536,11 @@ struct fd_dev_info {
+@@ -546,6 +546,11 @@ struct fd_dev_info {
        bool QCTDD10789828_no_a0_ep : 1;
        /* On a7xx alias.tex may hang when in between mova and (ul). */
        bool QCTDD11147232_alias_mova : 1;
@@ -45,10 +45,10 @@ index 5247f88..e93a605 100644
         * predt/predf and prede).
         */
 diff --git a/src/freedreno/common/freedreno_dev_info.py b/src/freedreno/common/freedreno_dev_info.py
-index d0da7f2..ab02b42 100644
+index 2699ff8..52649b9 100644
 --- a/src/freedreno/common/freedreno_dev_info.py
 +++ b/src/freedreno/common/freedreno_dev_info.py
-@@ -48,6 +48,7 @@ quirk_names = {
+@@ -49,6 +49,7 @@ quirk_names = {
      "QCTDD10204462": "flat_ei",
      "QCTDD10789828": "no_a0_ep",
      "QCTDD11147232": "alias_mova",
@@ -57,11 +57,11 @@ index d0da7f2..ab02b42 100644
      "QCTDD12766770": "r8g8_fc_alignment",
      "QCTDD13523866": "dummy_alu",
 diff --git a/src/freedreno/common/freedreno_devices.py b/src/freedreno/common/freedreno_devices.py
-index 9196042..9f1028f 100644
+index 80ce71f..1ac476a 100644
 --- a/src/freedreno/common/freedreno_devices.py
 +++ b/src/freedreno/common/freedreno_devices.py
-@@ -885,6 +885,7 @@ a7xx_gen2 = GPUProps(
- 
+@@ -887,6 +887,7 @@ a7xx_gen2 = GPUProps(
+         QCTDD08049535 = True,
          QCTDD08901551 = True,
          QCTDD08517960 = True,
 +        QCTDD11168486 = True,
