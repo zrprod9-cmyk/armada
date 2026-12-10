@@ -1,0 +1,12 @@
+#!/bin/sh
+# Disable Wi-Fi hardware power-save after interface comes up so ath12k/qca
+# firmware does not introduce latency spikes during gameplay or streaming.
+iface="$1"
+action="$2"
+
+[ "$action" = "up" ] || exit 0
+[ -n "$iface" ] || exit 0
+[ -d "/sys/class/net/${iface}/wireless" ] || exit 0
+[ -x /usr/bin/iw ] || exit 0
+
+/usr/bin/iw dev "$iface" set power_save off 2>/dev/null || true

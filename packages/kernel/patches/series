@@ -115,6 +115,7 @@
 0624-drm-msm-a6xx-increase-gmu-fw-init-timeout.patch
 0625-drm-msm-gpu-devfreq-reduce-polling-interval-to-10ms.patch
 0623-arm64-dts-qcom-sm8550-sm8650-add-the-ADSP-FastRPC-remote-heap.patch
+0626-arm64-dts-qcom-sm8550-add-cpu-thermal-cooling.patch
 
 # ============== LED / RGB ==============
 0030-leds-Add-driver-for-HEROIC-HTR3212.patch
