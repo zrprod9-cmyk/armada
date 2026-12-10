@@ -1,0 +1,19 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] misc: fastrpc: use system_highpri_wq for ctx put_work
+
+Free FastRPC DMA invoke contexts on system_highpri_wq instead of the
+shared normal-priority system_wq so NPU/CDSP cleanup is not delayed.
+---
+diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
+index d7a9e12..e158c4c 100644
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -2566,7 +2566,7 @@ static int fastrpc_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
+ 	 * interrupt context so schedule it through a worker thread to
+ 	 * avoid a kernel BUG.
+ 	 */
+-	schedule_work(&ctx->put_work);
++	queue_work(system_highpri_wq, &ctx->put_work);
+ 
+ 	return 0;
+ }

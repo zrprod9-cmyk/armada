@@ -545,6 +545,7 @@ class ArmadaPower:
         # runtime replacement for the irqaffinity= karg; chained/per-cpu IRQs
         # refuse the write, ignored
         mask = f"{self.irq_mask():x}"
+        all_mask = f"{sum(1 << c for c in armada_perf.online_cpus()):x}"
         try:
             Path("/proc/irq/default_smp_affinity").write_text(f"{mask}\n")
         except OSError:
@@ -554,7 +555,29 @@ class ArmadaPower:
             if not irq_dir.name.isdigit():
                 continue
             try:
-                (irq_dir / "smp_affinity").write_text(f"{mask}\n")
+                action_names = " ".join(
+                    e.name.lower() for e in irq_dir.iterdir()
+                )
+                target = (
+                    all_mask
+                    if any(
+                        tok in action_names
+                        for tok in (
+                            "ipcc",
+                            "msm",
+                            "mdss",
+                            "dpu",
+                            "glink",
+                            "cdsp",
+                            "adsp",
+                            "fastrpc",
+                            "3d00000",
+                            "kgsl",
+                        )
+                    )
+                    else mask
+                )
+                (irq_dir / "smp_affinity").write_text(f"{target}\n")
                 moved += 1
             except OSError:
                 continue

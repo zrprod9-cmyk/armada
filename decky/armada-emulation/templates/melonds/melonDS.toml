@@ -208,7 +208,7 @@ BetterPolygons = false
 HiresCoordinates = true
 
 [Screen]
-UseGL = false
+UseGL = true
 VSync = false
 VSyncInterval = 1
 
@@ -217,7 +217,7 @@ MaxBlockSize = 32
 LiteralOptimisations = true
 BranchOptimisations = true
 FastMemory = true
-Enable = false
+Enable = true
 
 [Audio]
 BitDepth = 0

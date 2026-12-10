@@ -1,0 +1,13 @@
+diff --git a/src/Backends/DRMBackend.cpp b/src/Backends/DRMBackend.cpp
+index 8696a67..d90e1e4 100644
+--- a/src/Backends/DRMBackend.cpp
++++ b/src/Backends/DRMBackend.cpp
+@@ -5232,7 +5232,7 @@ namespace gamescope
+ 			drm_log.debugf( "CDRMBackend::Present Begin: %lu -> delta: %lu", ulNow, ulNow - s_ulLastTime );
+ 			s_ulLastTime = ulNow;
+ 
+-			bool bWantsPartialComposite = pFrameInfo->layers.count() >= 3 && !kDisablePartialComposition;
++			bool bWantsPartialComposite = pFrameInfo->layers.count() >= 4 && !kDisablePartialComposition;
+ 
+ 			static bool s_bWasFirstFrame = true;
+ 			bool bWasFirstFrame = s_bWasFirstFrame;

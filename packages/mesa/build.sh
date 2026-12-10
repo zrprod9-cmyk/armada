@@ -68,12 +68,21 @@ for patch in /work/patches/*.patch; do
 done
 # Use %conf when available in fedora mesa.spec so %meson picks up CFLAGS/CXXFLAGS;
 # fall back to %build otherwise.
+ARMADA_MESA_OPT="${ARMADA_MARCH} -O3 -fno-semantic-interposition -Wp,-U_GLIBCXX_ASSERTIONS -fno-stack-protector -fno-stack-clash-protection -mbranch-protection=none"
+ARMADA_MESA_LD="-Wl,-O2,--as-needed,-z,pack-relative-relocs"
+sed -i 's/^%global with_libunwind[[:space:]].*/%global with_libunwind 0/' "$SPEC"
+sed -i 's/^%global with_lmsensors[[:space:]].*/%global with_lmsensors 0/' "$SPEC"
+sed -i 's/^%bcond_without valgrind$/%bcond_with valgrind/' "$SPEC"
 if grep -q '^%conf$' "$SPEC"; then
-    sed -i "/^%conf$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH} -O3" "$SPEC"
-    sed -i "/^%conf$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH} -O3" "$SPEC"
+    sed -i "/^%conf$/i %undefine _include_frame_pointers" "$SPEC"
+    sed -i "/^%conf$/i %global build_cflags %{build_cflags} ${ARMADA_MESA_OPT}" "$SPEC"
+    sed -i "/^%conf$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MESA_OPT}" "$SPEC"
+    sed -i "/^%conf$/i %global build_ldflags %{build_ldflags} ${ARMADA_MESA_LD}" "$SPEC"
 else
-    sed -i "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH} -O3" "$SPEC"
-    sed -i "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH} -O3" "$SPEC"
+    sed -i "/^%build$/i %undefine _include_frame_pointers" "$SPEC"
+    sed -i "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MESA_OPT}" "$SPEC"
+    sed -i "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MESA_OPT}" "$SPEC"
+    sed -i "/^%build$/i %global build_ldflags %{build_ldflags} ${ARMADA_MESA_LD}" "$SPEC"
 fi
 
 # Armada only runs on Qualcomm Adreno GPUs; keep Turnip and Lavapipe only so
@@ -129,10 +138,10 @@ grep -Fq -- "${ARMADA_MARCH} -O3" /tmp/mesa.spec.expanded
 rm -f /tmp/mesa.spec.expanded
 
 # The SRPM adds the spec's own patches and options. No compiler version: it changes unprompted.
-TOOLCHAIN_ID="${BUILDER_IMAGE} ${ARMADA_MARCH} -O3"
+TOOLCHAIN_ID="${BUILDER_IMAGE} ${ARMADA_MESA_OPT} ${ARMADA_MESA_LD}"
 stable_source=$(/work/turnip-build-id.sh source "${SRPM_NVR}" "${SOURCE_SHA256}" /work/patches/*.patch)
 stable_id=$(/work/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID}" "${stable_source}")
-sed -i "/^%meson \\\\$/a \\  -Dtu-build-id=${stable_id} \\\\" "$SPEC"
+sed -i "/^%meson \\\\$/a \\  -Dtu-build-id=${stable_id} -Db_ndebug=true -Dperfetto=false -Dshader-cache-max-size=8G \\\\" "$SPEC"
 grep -q -- "-Dtu-build-id=${stable_id}" "$SPEC"
 rpmbuild -bb --define "dist ${DIST}" "$SPEC" || true
 NOSRC=$(find "$HOME/rpmbuild/SRPMS" -maxdepth 1 -type f \
@@ -155,7 +164,7 @@ build_turnip() {
     local id=$1 src=$2 source_id=$3 out=/work/out/turnip/$1 variant_id lib icd
     variant_id=$(/work/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID} -O3 ${turnip_meson[*]}" "${source_id}")
     build_ids+=$'\n'"${variant_id}"
-    CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" \
+    CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" LDFLAGS="${ARMADA_MESA_LD}" \
         meson setup "$src/build" "$src" "${turnip_meson[@]}" -Dtu-build-id="${variant_id}"
     ninja -C "$src/build"
     lib=$src/build/src/freedreno/vulkan/libvulkan_freedreno.so
@@ -190,14 +199,14 @@ sed -i '1s/$/-armada/' "$stable_src/VERSION"
 # Flatpak may reuse an ld.so cache made before a Mesa bump, which lacks the new libgallium
 # name, so set an absolute rpath. $ORIGIN won't work: gbm loads its backend through a
 # symlink in the merged GL/lib/gbm.
-CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" LDFLAGS="-Wl,-rpath,${FLATPAK_GL_PREFIX}/lib" \
+CFLAGS="${FLATPAK_CFLAGS}" CXXFLAGS="${FLATPAK_CFLAGS}" LDFLAGS="-Wl,-rpath,${FLATPAK_GL_PREFIX}/lib ${ARMADA_MESA_LD}" \
     meson setup "$gl_build" "$stable_src" --buildtype release --prefix "${FLATPAK_GL_PREFIX}" --libdir lib \
-    -Dgallium-drivers=freedreno -Dvulkan-drivers= -Dfreedreno-kmds=msm \
+    -Db_ndebug=true -Dgallium-drivers=freedreno,zink -Dvulkan-drivers= -Dfreedreno-kmds=msm \
     -Dplatforms=x11,wayland -Dglx=dri -Degl=enabled -Dgbm=enabled -Dglvnd=enabled \
     -Dglvnd-vendor-name=armada -Dgles1=disabled -Dgles2=enabled -Dllvm=disabled \
     -Ddisplay-info=disabled -Dspirv-tools=disabled -Dvideo-codecs= -Dlmsensors=disabled \
     -Dvalgrind=disabled -Dlibunwind=disabled -Dxlib-lease=disabled -Dgallium-va=disabled \
-    -Dgallium-extra-hud=false -Dteflon=false
+    -Dgallium-extra-hud=false -Dteflon=false -Dperfetto=false -Dshader-cache-max-size=8G
 ninja -C "$gl_build"
 DESTDIR="$gl_destdir" ninja -C "$gl_build" install
 gl_root=${gl_destdir}${FLATPAK_GL_PREFIX}

@@ -1,5 +1,5 @@
 From: Armada <noreply@armada.local>
-Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn: enable SDHCI capabilities and rumble, fix PCIe WAKE# polarity, codec rail sleep modes and gamepad MCU supply
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn: disable TSENS active polling, enable SDHCI capabilities and rumble, fix PCIe WAKE# and rails
 
 --- a/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi
 +++ b/arch/arm64/boot/dts/qcom/qcs8550-ayn-common.dtsi
@@ -11,6 +11,123 @@ Subject: [PATCH] arm64: dts: qcom: qcs8550-ayn: enable SDHCI capabilities and ru
  		};
  	};
  
+@@ -205,7 +204,7 @@
+ 
+ 	thermal-zones {
+ 		cpuss0-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				cpuss0_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+ 				cpuss0_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+@@ -218,7 +217,7 @@
+ 
+ 		};
+ 		cpuss1-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				cpuss1_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+ 				cpuss1_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+@@ -231,7 +230,7 @@
+ 
+ 		};
+ 		cpuss2-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				cpuss2_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+ 				cpuss2_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+@@ -244,7 +243,7 @@
+ 
+ 		};
+ 		cpuss3-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				cpuss3_fan0: trip-point2 { temperature = <50000>; hysteresis = <3000>; type = "passive"; };
+ 				cpuss3_fan1: trip-point3 { temperature = <55000>; hysteresis = <3000>; type = "passive"; };
+@@ -257,7 +256,7 @@
+ 
+ 		};
+ 		cpu7-top-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				cpu7_top_fan0: trip-point2 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				cpu7_top_fan1: trip-point3 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -266,7 +265,7 @@
+ 
+ 		};
+ 		gpuss-0-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss0_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss0_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -275,7 +274,7 @@
+ 
+ 		};
+ 		gpuss-1-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss1_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss1_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -284,7 +283,7 @@
+ 
+ 		};
+ 		gpuss-2-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss2_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss2_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -293,7 +292,7 @@
+ 
+ 		};
+ 		gpuss-3-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss3_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss3_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -302,7 +301,7 @@
+ 
+ 		};
+ 		gpuss-4-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss4_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss4_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -311,7 +310,7 @@
+ 
+ 		};
+ 		gpuss-5-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss5_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss5_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -320,7 +319,7 @@
+ 
+ 		};
+ 		gpuss-6-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss6_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss6_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
+@@ -329,7 +328,7 @@
+ 
+ 		};
+ 		gpuss-7-thermal {
+-			polling-delay = <200>;
++			polling-delay = <0>;
+ 			trips {
+ 				gpuss7_fan0: trip-point3 { temperature = <70000>; hysteresis = <3000>; type = "passive"; };
+ 				gpuss7_fan1: trip-point4 { temperature = <75000>; hysteresis = <3000>; type = "passive"; };
 @@ -467,7 +466,6 @@
  		startup-delay-us = <10000>;
  

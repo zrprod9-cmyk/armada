@@ -1,5 +1,5 @@
 From: Armada <noreply@armada.local>
-Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, use device-specific audio firmware and LRA haptics
+Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, dither/dsi1_phy, audio firmware and LRA haptics
 
 --- a/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts
 +++ b/arch/arm64/boot/dts/qcom/qcs8550-retroidpocket-rp6.dts
@@ -67,7 +67,7 @@ Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, use dev
  &{/gpio-keys} {
  	pinctrl-0 = <&volume_up_n>, <&paddle_keys_default>;
  
-@@ -171,8 +219,11 @@
+@@ -171,14 +219,18 @@
  		pinctrl-1 = <&dsi_p_rst_suspend>, <&dsi_p_te_suspend>;
  		pinctrl-names = "default", "sleep";
  
@@ -81,7 +81,25 @@ Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, use dev
  
  		reset-gpios = <&tlmm 133 GPIO_ACTIVE_LOW>;
  
-@@ -362,8 +413,8 @@
+ 		backlight = <&backlight>;
+ 
+ 		rotation = <270>;
++		armada,dpu-8bpc-dither;
+ 
+ 		port {
+ 			panel0_in: endpoint {
+@@ -202,6 +254,10 @@
+     status = "disabled";
+ };
+ 
++&mdss_dsi1_phy {
++    status = "disabled";
++};
++
+ &i2c0 {
+ 	htr3212l: led-controller@3c {
+ 		compatible = "heroic,htr3212";
+@@ -362,8 +418,8 @@
  		vcc-supply = <&ts_avdd_3v0>;
  		iovcc-supply = <&ts_vddio_1v8>;
  
@@ -92,7 +110,7 @@ Subject: [PATCH] arm64: dts: qcom: rp6: wire panel supplies and gpio143, use dev
  		pinctrl-names = "default", "sleep";
  
  		touchscreen-size-x = <1080>;
-@@ -377,15 +428,19 @@
+@@ -377,15 +433,19 @@
  };
  
  &remoteproc_adsp {

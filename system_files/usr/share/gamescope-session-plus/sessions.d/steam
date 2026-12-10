@@ -78,6 +78,13 @@ export STEAM_GAMESCOPE_TEARING_SUPPORTED=1
 
 export STEAM_GAMESCOPE_HDR_SUPPORTED=1
 
+# Gamescope natively composites Steam UI in Game Mode; disable redundant implicit overlay layer
+export DISABLE_VK_LAYER_VALVE_steam_overlay_1=1
+
+# Single-file FOZ disk cache & shared separate-shader cache to minimize btrfs stalls
+export MESA_DISK_CACHE_SINGLE_FILE=1
+export MESA_DISK_CACHE_COMBINE_SEPARATE_SHADER_CACHE=1
+
 # Workaround for steam getting killed immediatly during reboot
 export STEAMOS_STEAM_REBOOT_SENTINEL="/tmp/steamos-reboot-sentinel"
 export REBOOT_SENTINEL=$STEAMOS_STEAM_REBOOT_SENTINEL # for common gamescope-session-plus

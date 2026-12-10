@@ -1,0 +1,164 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] arm64: dts: qcom: sm8550: tune GPU thermal passive polling and opp-475M BW
+
+Raise 475 MHz GPU OPP peak memory bandwidth vote from 6.07 GB/s to 8.17 GB/s,
+and relax gpuss-0..7-thermal passive polling interval (10 -> 250 ms) with
+2000 mC hysteresis on trip-point0 to avoid 100 Hz thermal polling churn.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8550.dtsi b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+index ac12ddd..b6dde54 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+@@ -2908,7 +2908,7 @@
+ 				opp-475000000 {
+ 					opp-hz = /bits/ 64 <475000000>;
+ 					opp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_L1>;
+-					opp-peak-kBps = <6074218>;
++					opp-peak-kBps = <8171875>;
+ 					qcom,opp-acd-level = <0xe0285ffd>;
+ 				};
+ 
+@@ -7120,7 +7120,7 @@
+ 		};
+ 
+ 		gpuss-0-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 1>;
+ 
+@@ -7134,7 +7134,7 @@
+ 			trips {
+ 				gpu0_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7153,7 +7153,7 @@
+ 		};
+ 
+ 		gpuss-1-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 2>;
+ 
+@@ -7167,7 +7167,7 @@
+ 			trips {
+ 				gpu1_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7186,7 +7186,7 @@
+ 		};
+ 
+ 		gpuss-2-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 3>;
+ 
+@@ -7200,7 +7200,7 @@
+ 			trips {
+ 				gpu2_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7219,7 +7219,7 @@
+ 		};
+ 
+ 		gpuss-3-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 4>;
+ 
+@@ -7233,7 +7233,7 @@
+ 			trips {
+ 				gpu3_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7252,7 +7252,7 @@
+ 		};
+ 
+ 		gpuss-4-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 5>;
+ 
+@@ -7266,7 +7266,7 @@
+ 			trips {
+ 				gpu4_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7285,7 +7285,7 @@
+ 		};
+ 
+ 		gpuss-5-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 6>;
+ 
+@@ -7299,7 +7299,7 @@
+ 			trips {
+ 				gpu5_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7318,7 +7318,7 @@
+ 		};
+ 
+ 		gpuss-6-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 7>;
+ 
+@@ -7332,7 +7332,7 @@
+ 			trips {
+ 				gpu6_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+@@ -7351,7 +7351,7 @@
+ 		};
+ 
+ 		gpuss-7-thermal {
+-			polling-delay-passive = <10>;
++			polling-delay-passive = <250>;
+ 
+ 			thermal-sensors = <&tsens2 8>;
+ 
+@@ -7365,7 +7365,7 @@
+ 			trips {
+ 				gpu7_alert0: trip-point0 {
+ 					temperature = <85000>;
+-					hysteresis = <1000>;
++					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 

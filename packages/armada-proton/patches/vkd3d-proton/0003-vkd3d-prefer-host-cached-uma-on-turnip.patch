@@ -1,0 +1,98 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] vkd3d: Prefer cached-coherent UMA memory for UPLOAD and descriptors on Turnip
+
+On Qualcomm Adreno UMA with Turnip cached-coherent memory, expose
+HOST_CACHED_BIT alongside DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT for
+descriptor heaps, UPLOAD HVV, and GPU_UPLOAD_HEAP allocations instead of
+falling back to write-combined uncached memory.
+---
+diff --git a/libs/vkd3d/resource.c b/libs/vkd3d/resource.c
+index b95ca81..9e0521d 100644
+--- a/libs/vkd3d/resource.c
++++ b/libs/vkd3d/resource.c
+@@ -10928,9 +10928,30 @@ static bool vkd3d_memory_topology_is_uma_like(const struct vkd3d_memory_topology
+         return false;
+ }
+ 
++static bool vkd3d_turnip_has_cached_coherent_uma(const struct d3d12_device *device)
++{
++    const VkMemoryPropertyFlags required =
++            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++            VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
++            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++    uint32_t i;
++
++    if (device->device_info.vulkan_1_2_properties.driverID != VK_DRIVER_ID_MESA_TURNIP)
++        return false;
++
++    for (i = 0; i < device->memory_properties.memoryTypeCount; i++)
++    {
++        if ((device->memory_properties.memoryTypes[i].propertyFlags & required) == required)
++            return true;
++    }
++
++    return false;
++}
++
+ static VkMemoryPropertyFlags vkd3d_memory_info_descriptor_heap_memory_properties(
+         VKD3D_UNUSED const struct vkd3d_memory_topology *topology,
+-        VKD3D_UNUSED const struct d3d12_device *device)
++        const struct d3d12_device *device)
+ {
+     if (VKD3D_CONFIG_FLAG_IS_SET(FORCE_HOST_CACHED))
+     {
+@@ -10938,6 +10959,13 @@ static VkMemoryPropertyFlags vkd3d_memory_info_descriptor_heap_memory_properties
+                 VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+     }
++    else if (vkd3d_turnip_has_cached_coherent_uma(device))
++    {
++        return VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
++                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++                VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
++                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++    }
+     else
+     {
+         /* There is very little risk in using DEVICE_LOCAL for descriptor memory.
+@@ -11013,6 +11041,14 @@ static VkMemoryPropertyFlags vkd3d_memory_info_upload_hvv_memory_properties(
+                 return VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+             }
+         }
++        else if (vkd3d_turnip_has_cached_coherent_uma(device))
++        {
++            INFO("Topology: Turnip UMA with cached-coherent memory, using DEVICE_LOCAL | HOST_CACHED | HOST_COHERENT for UPLOAD.\n");
++            return VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
++                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++                    VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
++                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++        }
+ 
+         INFO("Topology: HVV usage is allowed, using DEVICE_LOCAL | HOST_COHERENT for UPLOAD.\n");
+         return VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+diff --git a/libs/vkd3d/memory.c b/libs/vkd3d/memory.c
+index a093c51..4ae54b6 100644
+--- a/libs/vkd3d/memory.c
++++ b/libs/vkd3d/memory.c
+@@ -804,6 +804,20 @@ static HRESULT vkd3d_select_memory_flags(struct d3d12_device *device, const D3D1
+ 
+         case D3D12_HEAP_TYPE_GPU_UPLOAD:
+             *type_flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++            if (device->device_info.vulkan_1_2_properties.driverID == VK_DRIVER_ID_MESA_TURNIP)
++            {
++                const VkMemoryPropertyFlags cached = *type_flags | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++                uint32_t i;
++
++                for (i = 0; i < device->memory_properties.memoryTypeCount; i++)
++                {
++                    if ((device->memory_properties.memoryTypes[i].propertyFlags & cached) == cached)
++                    {
++                        *type_flags = cached;
++                        break;
++                    }
++                }
++            }
+             break;
+ 
+         case D3D12_HEAP_TYPE_READBACK:

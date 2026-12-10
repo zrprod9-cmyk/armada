@@ -86,10 +86,16 @@ EOF
 meson setup build-android \
     --cross-file /tmp/cross-android \
     --buildtype release \
+    -Db_ndebug=true \
     -Dplatforms=android \
     -Dplatform-sdk-version=${ANDROID_API} \
     -Dandroid-stub=true \
     -Dandroid-libbacktrace=disabled \
+    -Dvalgrind=disabled \
+    -Dlibunwind=disabled \
+    -Dlmsensors=disabled \
+    -Dperfetto=false \
+    -Dshader-cache-max-size=8G \
     -Dgallium-drivers="${GALLIUM_DRIVERS:-freedreno}" \
     -Dvulkan-drivers=freedreno \
     -Dfreedreno-kmds=msm \

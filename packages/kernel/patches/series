@@ -116,6 +116,13 @@
 0625-drm-msm-gpu-devfreq-reduce-polling-interval-to-10ms.patch
 0623-arm64-dts-qcom-sm8550-sm8650-add-the-ADSP-FastRPC-remote-heap.patch
 0626-arm64-dts-qcom-sm8550-add-cpu-thermal-cooling.patch
+0627-drm-msm-enable-thp-for-gem-buffers.patch
+0628-drm-msm-a6xx-raise-a740-ifpc-hysteresis-and-inactive-period.patch
+0629-drm-msm-use-highpri-workqueue-for-drm-sched.patch
+0630-drm-msm-devfreq-record-idle-time-at-gpu-idle-onset.patch
+0631-drm-msm-gem-shrinker-nonblocking-and-uaf-fix.patch
+0632-drm-msm-a6xx-fix-stale-boot-up-bw-vote.patch
+0633-arm64-dts-qcom-sm8550-tune-gpu-thermal-and-opp-475m-bw.patch
 
 # ============== LED / RGB ==============
 0030-leds-Add-driver-for-HEROIC-HTR3212.patch
@@ -129,6 +136,7 @@
 20260424_neil_armstrong_arm64_dts_qcom_sm8_456_50_add_missing_cx_power_domain_to_gcc.patch
 v9_20260729_qualcomm_crypto_qce_runtime_pm_interconnect.patch
 v3_20261002_anandu_e_misc_fastrpc_fix_context_leak_and_hang_on_signal_interrupted_invoke.patch
+0634-misc-fastrpc-use-highpri-wq-for-ctx-put.patch
 0569-soc-qcom-smp2p-reset-inbound-state-only-on-restart.patch
 0504-mailbox-qcom-ipcc-mask-summary-irq-for-suspend-to-ram.patch
 0505-msm_gem-lock-before-put_iova_spaces.patch

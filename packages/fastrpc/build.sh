@@ -3,6 +3,7 @@
 set -euxo pipefail
 
 source ./BASE.env
+source /src/toolchain.env
 
 REST="${SRPM#fastrpc-}"
 FR_VER="${REST%%-*}"
@@ -44,6 +45,7 @@ grep -qE "^[[:space:]]*%(autosetup|autopatch)" "$SPEC" \
     || { echo "ERROR: fastrpc.spec does not auto-apply patches; adjust build.sh"; exit 1; }
 
 dnf -y builddep "$SPEC"
+sed -i "1i %global build_cflags %{build_cflags} ${ARMADA_MARCH} -O3\n%global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH} -O3" "$SPEC"
 rpmbuild -bb --define "dist ${DIST}" "$SPEC"
 
 for p in ${SUBPKGS}; do

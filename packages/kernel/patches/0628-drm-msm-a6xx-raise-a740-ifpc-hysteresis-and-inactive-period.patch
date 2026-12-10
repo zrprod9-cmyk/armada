@@ -1,0 +1,33 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] drm/msm/a6xx: Raise A740 inactive_period and IFPC hysteresis
+
+Keep Adreno 740 runtime-active across heavy shader stalls and frame
+pacing dips by raising .inactive_period to 500 ms and IFPC_LONG_HYST to
+0x7530 (30 ms equivalent ticks) instead of collapsing rails every few ms.
+---
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+index 26b39a6..3f7fdbc 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+@@ -1542,7 +1542,7 @@ static const struct adreno_info a7xx_gpus[] = {
+ 			[ADRENO_FW_GMU] = "gmu_gen70200.bin",
+ 		},
+ 		.gmem = 3 * SZ_1M,
+-		.inactive_period = DRM_MSM_INACTIVE_PERIOD,
++		.inactive_period = 500,
+ 		.quirks = ADRENO_QUIRK_HAS_CACHED_COHERENT |
+ 			  ADRENO_QUIRK_HAS_HW_APRIV |
+ 			  ADRENO_QUIRK_PREEMPTION |
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_hfi.c b/drivers/gpu/drm/msm/adreno/a6xx_hfi.c
+index 186a73c..90bdfe1 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_hfi.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_hfi.c
+@@ -853,7 +853,7 @@ static int a6xx_hfi_feature_ctrl_msg(struct a6xx_gmu *gmu, u32 feature, u32 enab
+ 	return a6xx_hfi_send_msg(gmu, HFI_H2F_FEATURE_CTRL, &msg, sizeof(msg), NULL, 0);
+ }
+ 
+-#define IFPC_LONG_HYST 0x1680
++#define IFPC_LONG_HYST 0x7530
+ 
+ static int a6xx_hfi_enable_ifpc(struct a6xx_gmu *gmu)
+ {

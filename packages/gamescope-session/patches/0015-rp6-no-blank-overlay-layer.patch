@@ -1,0 +1,13 @@
+diff --git a/usr/share/gamescope-session-plus/device-quirks b/usr/share/gamescope-session-plus/device-quirks
+index c02c6b7..e3966bf 100644
+--- a/usr/share/gamescope-session-plus/device-quirks
++++ b/usr/share/gamescope-session-plus/device-quirks
+@@ -358,6 +358,8 @@ if [[ ":Retroid Pocket 6:Retroid Pocket 6 TOP-DPAD:Retroid Pocket Flip2 Visionox
+   FAKE_OUTPUT_MM=177x100
+ 
+   export STEAM_DISPLAY_REFRESH_LIMITS=60,120
++  # RP6 DPU (SM8550) has abundant HW SSPP planes for overlay composition
++  export GAMESCOPE_NO_BLANK_OVERLAY_LAYER=1
+ fi
+ 
+ if [[ ":Retroid Pocket Mini:Retroid Pocket Mini V2:" =~ ":$SYS_ID:" ]]; then

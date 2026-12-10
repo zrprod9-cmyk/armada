@@ -68,16 +68,19 @@ endian = 'little'
 EOF
 
 # x86-64-v2 + SSE2 math (FEX translates SSE2 1:1 without slow AVX halves or x87)
-common=(--buildtype release --prefix /usr
+common=(--buildtype release --prefix /usr -Db_ndebug=true
     -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=msm
     -Dplatforms=x11,wayland -Dglx=disabled -Degl=disabled -Dgbm=disabled
-    -Dopengl=false -Dllvm=disabled -Dallow-fallback-for=libdrm)
-TOOLCHAIN_ID="${GUEST_BUILDER_IMAGE} ${GUEST_SNAPSHOT} -march=x86-64-v2 -msse2 -mfpmath=sse ${common[*]}"
+    -Dopengl=false -Dllvm=disabled -Dvalgrind=disabled -Dlibunwind=disabled
+    -Dlmsensors=disabled -Dperfetto=false -Dshader-cache-max-size=8G
+    -Dallow-fallback-for=libdrm)
+TOOLCHAIN_ID="${GUEST_BUILDER_IMAGE} ${GUEST_SNAPSHOT} -march=x86-64-v2 -msse2 -mfpmath=sse -O3 -fno-semantic-interposition ${common[*]}"
 build_turnip() {
     local id64 id32
     id64=$(/src/mesa/turnip-build-id.sh x86_64 "${TOOLCHAIN_ID}" "$1")
     id32=$(/src/mesa/turnip-build-id.sh i686 "${TOOLCHAIN_ID}" "$1")
-    CFLAGS='-march=x86-64-v2' CXXFLAGS='-march=x86-64-v2' \
+    CFLAGS='-march=x86-64-v2 -msse2 -mfpmath=sse -O3 -fno-semantic-interposition' \
+        CXXFLAGS='-march=x86-64-v2 -msse2 -mfpmath=sse -O3 -fno-semantic-interposition' \
         meson setup build-x86_64 --libdir lib "${common[@]}" -Dtu-build-id="${id64}"
     ninja -C build-x86_64
     meson setup build-i686 --libdir lib32 --cross-file /tmp/cross32 "${common[@]}" -Dtu-build-id="${id32}"

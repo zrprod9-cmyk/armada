@@ -1,0 +1,21 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] vkd3d: Include Adreno 740 (0x43050a01) in Steam Frame workarounds
+
+Match Adreno 740 alongside Adreno 750 in d3d12_device_is_steam_frame() so
+Snapdragon 8 Gen 2 handhelds receive the same default workarounds (such as
+disabling automatic DXR enablement where apps expose it by default).
+---
+diff --git a/libs/vkd3d/device_workarounds.c b/libs/vkd3d/device_workarounds.c
+index 58d02cf..5712435 100644
+--- a/libs/vkd3d/device_workarounds.c
++++ b/libs/vkd3d/device_workarounds.c
+@@ -584,7 +584,8 @@ static bool d3d12_device_is_steam_frame(const struct d3d12_device *device)
+ {
+     return device->device_info.vulkan_1_2_properties.driverID == VK_DRIVER_ID_MESA_TURNIP &&
+            device->device_info.properties2.properties.vendorID == VKD3D_VENDOR_ID_QUALCOMM &&
+-           device->device_info.properties2.properties.deviceID == 0x43051401;
++           (device->device_info.properties2.properties.deviceID == 0x43051401 ||
++            device->device_info.properties2.properties.deviceID == 0x43050a01);
+ }
+ 
+ static bool d3d12_device_is_steam_deck_or_frame(const struct d3d12_device *device)

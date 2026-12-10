@@ -1,0 +1,30 @@
+From: Armada <no-reply@armadaos.dev>
+Subject: [PATCH] tu: Skip sysmem resolve CCU flush/WFI when no attachments resolve
+
+Render passes created for VK_KHR_dynamic_rendering / DXVK / vkd3d-proton can
+set subpass->resolve_attachments even when all entries are VK_ATTACHMENT_UNUSED.
+Check whether any attachment actually resolves before emitting
+FD_CCU_CLEAN_COLOR, FD_CCU_CLEAN_DEPTH, FD_CACHE_INVALIDATE, and CP_WAIT_FOR_IDLE.
+---
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 5c97926..7658953 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -1918,7 +1918,17 @@ tu6_emit_sysmem_resolves(struct tu_cmd_buffer *cmd,
+                          struct tu_cs *cs,
+                          const struct tu_subpass *subpass)
+ {
++   bool has_resolve = false;
+    if (subpass->resolve_attachments) {
++      for (unsigned i = 0; i < subpass->resolve_count; i++) {
++         if (subpass->resolve_attachments[i].attachment != VK_ATTACHMENT_UNUSED) {
++            has_resolve = true;
++            break;
++         }
++      }
++   }
++
++   if (has_resolve) {
+       /* From the documentation for vkCmdNextSubpass, section 7.4 "Render Pass
+        * Commands":
+        *
