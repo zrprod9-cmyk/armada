@@ -66,8 +66,15 @@ for patch in /work/patches/*.patch; do
     sed -i "${LAST}a Patch${n}:       ${patch##*/}" "$SPEC"
     LAST=$((LAST + 1))
 done
-sed -i "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH}" "$SPEC"
-sed -i "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH}" "$SPEC"
+# Use %conf when available in fedora mesa.spec so %meson picks up CFLAGS/CXXFLAGS;
+# fall back to %build otherwise.
+if grep -q '^%conf$' "$SPEC"; then
+    sed -i "/^%conf$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH} -O3" "$SPEC"
+    sed -i "/^%conf$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH} -O3" "$SPEC"
+else
+    sed -i "/^%build$/i %global build_cflags %{build_cflags} ${ARMADA_MARCH} -O3" "$SPEC"
+    sed -i "/^%build$/i %global build_cxxflags %{build_cxxflags} ${ARMADA_MARCH} -O3" "$SPEC"
+fi
 
 # Armada only runs on Qualcomm Adreno GPUs; keep Turnip and Lavapipe only so
 # Vulkan apps do not probe unused desktop/ARM ICDs and builds stay lean.
@@ -117,9 +124,12 @@ grep -Fxq '%{_libdir}/libvulkan_lvp.so' "$SPEC"
 
 # two-pass: %generate_buildrequires emits a nosrc; install its BRs then build for real
 dnf -y builddep "$SPEC"
+rpmspec -P "$SPEC" >/tmp/mesa.spec.expanded
+grep -Fq -- "${ARMADA_MARCH} -O3" /tmp/mesa.spec.expanded
+rm -f /tmp/mesa.spec.expanded
 
 # The SRPM adds the spec's own patches and options. No compiler version: it changes unprompted.
-TOOLCHAIN_ID="${BUILDER_IMAGE} ${ARMADA_MARCH}"
+TOOLCHAIN_ID="${BUILDER_IMAGE} ${ARMADA_MARCH} -O3"
 stable_source=$(/work/turnip-build-id.sh source "${SRPM_NVR}" "${SOURCE_SHA256}" /work/patches/*.patch)
 stable_id=$(/work/turnip-build-id.sh aarch64 "${TOOLCHAIN_ID}" "${stable_source}")
 sed -i "/^%meson \\\\$/a \\  -Dtu-build-id=${stable_id} \\\\" "$SPEC"

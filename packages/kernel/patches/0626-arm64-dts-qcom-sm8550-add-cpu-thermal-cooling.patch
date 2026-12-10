@@ -1,0 +1,333 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] arm64: dts: qcom: sm8550: add CPU thermal cooling maps
+
+Bind passive cpufreq cooling-maps (90C/95C alerts, 250ms polling) to all
+14 SM8550 per-core CPU thermal zones so thermal throttling engages before
+hitting the 110C critical shutdown trip.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8550.dtsi b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+index c1138cb..ac12ddd 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8550.dtsi
+@@ -6224,8 +6224,22 @@
+ 		};
+ 
+ 		cpu3-top-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 5>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu3_top_alert0>;
++					cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu3_top_alert1>;
++					cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu3_top_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6248,8 +6262,22 @@
+ 		};
+ 
+ 		cpu3-bottom-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 6>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu3_bottom_alert0>;
++					cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu3_bottom_alert1>;
++					cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu3_bottom_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6272,8 +6300,22 @@
+ 		};
+ 
+ 		cpu4-top-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 7>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu4_top_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu4_top_alert1>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu4_top_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6296,8 +6338,22 @@
+ 		};
+ 
+ 		cpu4-bottom-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 8>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu4_bottom_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu4_bottom_alert1>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu4_bottom_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6320,8 +6376,22 @@
+ 		};
+ 
+ 		cpu5-top-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 9>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu5_top_alert0>;
++					cooling-device = <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu5_top_alert1>;
++					cooling-device = <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu5_top_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6344,8 +6414,22 @@
+ 		};
+ 
+ 		cpu5-bottom-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 10>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu5_bottom_alert0>;
++					cooling-device = <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu5_bottom_alert1>;
++					cooling-device = <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu5_bottom_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6368,8 +6452,22 @@
+ 		};
+ 
+ 		cpu6-top-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 11>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu6_top_alert0>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu6_top_alert1>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu6_top_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6392,8 +6490,22 @@
+ 		};
+ 
+ 		cpu6-bottom-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 12>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu6_bottom_alert0>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu6_bottom_alert1>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu6_bottom_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6416,8 +6528,22 @@
+ 		};
+ 
+ 		cpu7-top-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 13>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu7_top_alert0>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu7_top_alert1>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu7_top_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6440,8 +6566,22 @@
+ 		};
+ 
+ 		cpu7-middle-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 14>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu7_middle_alert0>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu7_middle_alert1>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu7_middle_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6464,8 +6604,22 @@
+ 		};
+ 
+ 		cpu7-bottom-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens0 15>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu7_bottom_alert0>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu7_bottom_alert1>;
++					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu7_bottom_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6506,8 +6660,22 @@
+ 		};
+ 
+ 		cpu0-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens1 1>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu0_alert0>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu0_alert1>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu0_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6530,8 +6698,22 @@
+ 		};
+ 
+ 		cpu1-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens1 2>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu1_alert0>;
++					cooling-device = <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu1_alert1>;
++					cooling-device = <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu1_alert0: trip-point0 {
+ 					temperature = <90000>;
+@@ -6554,8 +6736,22 @@
+ 		};
+ 
+ 		cpu2-thermal {
++			polling-delay-passive = <250>;
++
+ 			thermal-sensors = <&tsens1 3>;
+ 
++			cooling-maps {
++				map0 {
++					trip = <&cpu2_alert0>;
++					cooling-device = <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++
++				map1 {
++					trip = <&cpu2_alert1>;
++					cooling-device = <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++
+ 			trips {
+ 				cpu2_alert0: trip-point0 {
+ 					temperature = <90000>;

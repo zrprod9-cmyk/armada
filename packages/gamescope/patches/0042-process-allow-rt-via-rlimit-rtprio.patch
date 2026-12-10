@@ -1,0 +1,95 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] process: allow SCHED_RR realtime scheduling via RLIMIT_RTPRIO
+
+Let gamescope enable --rt (SCHED_RR) using RLIMIT_RTPRIO without requiring
+file CAP_SYS_NICE (which triggers AT_SECURE and strips LD_PRELOAD), while
+dropping RLIMIT_RTPRIO in ProcessPreSpawn() so child games stay normal priority.
+---
+diff --git a/src/Utils/Process.cpp b/src/Utils/Process.cpp
+index 4528207..993299f 100644
+--- a/src/Utils/Process.cpp
++++ b/src/Utils/Process.cpp
+@@ -275,6 +275,18 @@ namespace gamescope::Process
+         RestoreNice();
+         RestoreRealtime();
+ 
++#if defined(__linux__)
++        if ( !HasCapSysNice() )
++        {
++            rlimit rl{};
++            if ( getrlimit( RLIMIT_RTPRIO, &rl ) == 0 && rl.rlim_cur > 0 )
++            {
++                rl.rlim_cur = 0;
++                setrlimit( RLIMIT_RTPRIO, &rl );
++            }
++        }
++#endif
++
+ #if defined(__linux__)
+         // We don't want to leak caps to children since some programs, such as bwrap, refuse to start
+         // when they have unexpected capabilities.
+@@ -520,6 +532,19 @@ namespace gamescope::Process
+         return SpawnProcess( args.data(), fnPreambleInChild );
+     }
+ 
++    bool HasRealtimePriority()
++    {
++        if ( HasCapSysNice() )
++            return true;
++
++#if defined(__linux__)
++        rlimit rl{};
++        if ( getrlimit( RLIMIT_RTPRIO, &rl ) == 0 && rl.rlim_cur > 0 )
++            return true;
++#endif
++        return false;
++    }
++
+     bool HasCapSysNice()
+     {
+ #if defined(__linux__) && HAVE_LIBCAP
+@@ -619,7 +644,7 @@ namespace gamescope::Process
+     bool SetRealtime()
+     {
+ #if defined(__linux__)
+-        if ( !HasCapSysNice() )
++        if ( !HasRealtimePriority() )
+             return false;
+ 
+         g_oOldSchedulerInfo = SchedulerInfo::Get();
+@@ -642,7 +667,7 @@ namespace gamescope::Process
+     void RestoreRealtime()
+     {
+ #if defined(__linux__)
+-        if ( !HasCapSysNice() )
++        if ( !HasRealtimePriority() )
+             return;
+ 
+         if ( !g_oOldSchedulerInfo )
+diff --git a/src/Utils/Process.h b/src/Utils/Process.h
+index 2208dae..83e699d 100644
+--- a/src/Utils/Process.h
++++ b/src/Utils/Process.h
+@@ -50,6 +50,7 @@ namespace gamescope::Process
+     pid_t SpawnProcessInWatchdog( char **argv, bool bRespawn = false, std::function<void()> fnPreambleInChild = nullptr );
+ 
+     bool HasCapSysNice();
++    bool HasRealtimePriority();
+     void SetNice( int nNice );
+     void RestoreNice();
+ 
+diff --git a/src/main.cpp b/src/main.cpp
+index eee5a02..8652544 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -1004,6 +1004,10 @@ int main(int argc, char **argv)
+ 		if ( g_bRt )
+ 			gamescope::Process::SetRealtime();
+ 	}
++	else if ( g_bRt && gamescope::Process::HasRealtimePriority() )
++	{
++		gamescope::Process::SetRealtime();
++	}
+ 	else
+ 	{
+ 		fprintf( stderr, "No CAP_SYS_NICE, falling back to regular-priority compute and threads.\nPerformance will be affected.\n" );

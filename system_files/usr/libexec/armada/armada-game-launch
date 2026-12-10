@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import stat
@@ -176,7 +177,22 @@ def apply_fex(settings, game_id, profiles, env):
 
     allowed = fex_allowed_keys(profiles)
     fex_config = resolve_fex_config(settings, profiles)
+    custom = is_custom_fex_config(settings, profiles)
     config.setdefault("Config", {}).update({k: v for k, v in fex_config.items() if k in allowed})
+    if not custom:
+        # Preserve Valve's Steam AppInfo & Steam UI FEX overrides for default profile
+        # (e.g. STEAM_FEX_TSOENABLED=0, STEAM_FEX_MULTIBLOCK=0, STEAM_COMPAT_FEX_CONFIG).
+        if os.environ.get("STEAM_FEX_TSOENABLED") in ("0", "1"):
+            config["Config"]["TSOEnabled"] = os.environ["STEAM_FEX_TSOENABLED"]
+        if os.environ.get("STEAM_FEX_MULTIBLOCK") in ("0", "1"):
+            config["Config"]["Multiblock"] = os.environ["STEAM_FEX_MULTIBLOCK"]
+        compat_cfg = os.environ.get("STEAM_COMPAT_FEX_CONFIG", "")
+        for item in re.split(r"[;,]", compat_cfg):
+            if "=" in item:
+                k, v = item.split("=", 1)
+                k, v = k.strip(), v.strip()
+                if k:
+                    config["Config"][k] = v
     config["ThunksDB"] = thunk_settings(settings, config.get("ThunksDB", {}))
 
     config_dir = cache_dir("armada-fex")
@@ -358,9 +374,24 @@ def flatpak_turnip(settings, args, start, at):
     return [*args[:at], *options, *args[at:]]
 
 
+def set_vkd3d_shader_cache_path(driver):
+    # vkd3d-proton discards its one per-game pipeline cache when the driver changes,
+    # and writes to CWD (slow on microSD) unless VKD3D_SHADER_CACHE_PATH is set.
+    shader_path = pathlib.Path(os.environ.get("STEAM_COMPAT_SHADER_PATH", ""))
+    if shader_path.is_absolute() and "VKD3D_SHADER_CACHE_PATH" not in os.environ:
+        tag = "vkd3d-" + hashlib.sha256(driver.encode()).hexdigest()[:16] if driver else "vkd3d-default"
+        cache = shader_path / tag
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return
+        os.environ["VKD3D_SHADER_CACHE_PATH"] = str(cache)
+
+
 def apply_turnip(settings):
     driver = turnip_pick(settings)
     if not driver:
+        set_vkd3d_shader_cache_path(None)
         return
     if any(key in os.environ for key in VK_DRIVER_ENV):
         return
@@ -369,18 +400,11 @@ def apply_turnip(settings):
     if not manifests or any(os.pathsep in manifest for manifest in manifests):
         print(f"armada-game-launch: no Turnip driver {driver!r}, using the default",
               file=sys.stderr)
+        set_vkd3d_shader_cache_path(None)
         return
     for key in VK_DRIVER_ENV:
         os.environ[key] = os.pathsep.join(manifests)
-    # vkd3d-proton discards its one per-game pipeline cache when the driver changes
-    shader_path = pathlib.Path(os.environ.get("STEAM_COMPAT_SHADER_PATH", ""))
-    if shader_path.is_absolute() and "VKD3D_SHADER_CACHE_PATH" not in os.environ:
-        cache = shader_path / ("vkd3d-" + hashlib.sha256(driver.encode()).hexdigest()[:16])
-        try:
-            cache.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            return
-        os.environ["VKD3D_SHADER_CACHE_PATH"] = str(cache)
+    set_vkd3d_shader_cache_path(driver)
 
 
 def turnip_manifests(driver):

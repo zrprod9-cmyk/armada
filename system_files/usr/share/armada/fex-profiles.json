@@ -10,7 +10,8 @@
         "MemcpySetTSOEnabled": "0",
         "HalfBarrierTSOEnabled": "1",
         "MaxInst": "500",
-        "DiskCache": "1"
+        "DiskCache": "1",
+        "ProfileStats": "0"
       }
     },
     "fast": {
@@ -23,7 +24,8 @@
         "MemcpySetTSOEnabled": "0",
         "HalfBarrierTSOEnabled": "0",
         "MaxInst": "500",
-        "DiskCache": "1"
+        "DiskCache": "1",
+        "ProfileStats": "0"
       }
     },
     "compatible": {

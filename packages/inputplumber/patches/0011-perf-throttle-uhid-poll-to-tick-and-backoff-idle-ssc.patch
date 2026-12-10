@@ -1,0 +1,101 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] perf(target,ssc): poll target devices on interval ticks only and back off paused SSC
+---
+diff --git a/src/drivers/ssc/driver.rs b/src/drivers/ssc/driver.rs
+index 89bdcf6..030a7cb 100644
+--- a/src/drivers/ssc/driver.rs
++++ b/src/drivers/ssc/driver.rs
+@@ -242,9 +242,11 @@ impl Driver {
+ 
+     /// Poll the device for data
+     pub fn poll(&mut self) -> Result<Vec<Event>, Box<dyn Error + Send + Sync>> {
+-        if self.sensors_active() {
+-            self.try_open();
++        if !self.sensors_active() {
++            std::thread::sleep(std::time::Duration::from_millis(50));
++            return Ok(vec![]);
+         }
++        self.try_open();
+ 
+         // libssc uses GLib and relies on the GLib main loop
+         // Instead of creating a main loop and main context then managing it alongside InputPlumber's loop etc,
+diff --git a/src/input/target/mod.rs b/src/input/target/mod.rs
+index 5f04c15..0d382ce 100644
+--- a/src/input/target/mod.rs
++++ b/src/input/target/mod.rs
+@@ -524,6 +524,7 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+ 
+                 log::debug!("Target device running: {}", self.dbus.path());
+                 let mut interval = tokio::time::interval(self.options.poll_rate);
++                let mut do_poll = true;
+                 loop {
+                     // Find any scheduled events that are ready to be sent
+                     let mut ready_events = vec![];
+@@ -568,33 +569,35 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+                         }
+                     }
+ 
+-                    // Poll the implementation for output events
+-                    let events = {
+-                        let mut implementation = self.implementation.lock().unwrap();
+-                        let events = match implementation.poll(&composite_device) {
+-                            Ok(events) => events,
+-                            Err(e) => {
+-                                log::error!("Error polling target device: {e:?}");
+-                                break;
+-                            }
+-                        };
+-                        events
+-                    };
+-                    for event in events.into_iter() {
+-                        let Some(ref client) = composite_device else {
+-                            break;
++                    // Poll the implementation for output events on periodic ticks only
++                    if do_poll {
++                        let events = {
++                            let mut implementation = self.implementation.lock().unwrap();
++                            let events = match implementation.poll(&composite_device) {
++                                Ok(events) => events,
++                                Err(e) => {
++                                    log::error!("Error polling target device: {e:?}");
++                                    break;
++                                }
++                            };
++                            events
+                         };
++                        for event in events.into_iter() {
++                            let Some(ref client) = composite_device else {
++                                break;
++                            };
+ 
+-                        // Send the output event to source devices
+-                        let result = client.process_output_event(event).await;
+-                        if let Err(e) = result {
+-                            return Err(e.to_string().into());
++                            // Send the output event to source devices
++                            let result = client.process_output_event(event).await;
++                            if let Err(e) = result {
++                                return Err(e.to_string().into());
++                            }
+                         }
+                     }
+ 
+                     // Sleep for the configured duration or until a command is sent
+-                    tokio::select! {
+-                        _ = interval.tick() => (),
++                    do_poll = tokio::select! {
++                        _ = interval.tick() => true,
+                         Some(cmd) = rx.recv() => {
+                             let mut implementation = self.implementation.lock().unwrap();
+                             let result = Self::process_command(&self.type_id, &mut composite_device, &metrics_tx, &mut implementation, cmd);
+@@ -602,8 +605,9 @@ impl<T: TargetInputDevice + TargetOutputDevice + Send + 'static> TargetDriver<T>
+                                 log::debug!("Error processing received command: {e}");
+                                 break;
+                             }
++                            false
+                         }
+-                    }
++                    };
+                 }
+ 
+                 // Stop the device

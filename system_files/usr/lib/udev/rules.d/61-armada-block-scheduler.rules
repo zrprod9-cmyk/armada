@@ -1,5 +1,0 @@
-# Fedora's 60-block-scheduler.rules assigns bfq to all sd* disks, including
-# non-rotational UFS flash. Use mq-deadline on non-rotational sd* devices and
-# keep bfq + 4 MiB read-ahead for SD/eMMC cards.
-ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*[!0-9]", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
-ACTION=="add|change", KERNEL=="mmcblk[0-9]", ATTR{queue/scheduler}="bfq", ATTR{queue/read_ahead_kb}="4096"

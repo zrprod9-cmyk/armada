@@ -1,0 +1,7 @@
+# Shadow Fedora's /usr/lib/udev/rules.d/60-block-scheduler.rules so non-rotational
+# UFS sd* LUNs never flip to bfq (all UFS LUNs share one Scsi_Host tag_set lock,
+# causing 60->61 ping-pong writes to race with -EBUSY). Kernel defaults single-queue
+# UFS disks directly to mq-deadline.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd*[!0-9]", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="mmcblk*[0-9]", ATTR{queue/scheduler}="bfq", ATTR{queue/read_ahead_kb}="4096"
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="msblk*[0-9]|mspblk*[0-9]|sr*", ATTR{queue/scheduler}="bfq"

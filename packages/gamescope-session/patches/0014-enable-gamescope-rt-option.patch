@@ -1,0 +1,21 @@
+From: Armada <noreply@armada.local>
+Subject: [PATCH] gamescope-session-plus: pass --rt to gamescope when supported
+---
+diff --git a/usr/share/gamescope-session-plus/gamescope-session-plus b/usr/share/gamescope-session-plus/gamescope-session-plus
+index c44b91b..3a1b3ad 100644
+--- a/usr/share/gamescope-session-plus/gamescope-session-plus
++++ b/usr/share/gamescope-session-plus/gamescope-session-plus
+@@ -285,7 +285,13 @@ if [ -z "$GAMESCOPECMD" ]; then
+ 	fi
+ 	unset _armada_tweaks_config
+ 
++	RT_OPTION=""
++	if gamescope_has_option "--rt"; then
++		RT_OPTION="--rt"
++	fi
++
+ 	GAMESCOPECMD="$(get_gamescope_binary) \
++		$RT_OPTION \
+ 		$CURSOR \
+ 		$RESOLUTION \
+ 		$INTERNAL_RESOLUTION \

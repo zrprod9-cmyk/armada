@@ -6,6 +6,7 @@
     "Multiblock": "1",
     "MaxInst": "500",
     "DiskCache": "1",
+    "ProfileStats": "0",
     "VectorTSOEnabled": "0",
     "MemcpySetTSOEnabled": "0",
     "HalfBarrierTSOEnabled": "1",

@@ -340,6 +340,7 @@ class ArmadaPower:
         self.perf_state_cache = {}
         self.gamescope_pids_cache = []
         self.gamescope_scan_at = 0.0
+        self.boost_throttled = False
         self.load_config()
         self.mode_profiles = {mode: self.default_profile for mode in MODES}
         self.discover()
@@ -889,6 +890,7 @@ class ArmadaPower:
             write_text(target, value)
 
     def apply_profile(self):
+        self.boost_throttled = False
         self.sync_fan_settings()
         settings = self.profile_settings()
         boost = settings["cpu_underclock"] == "none"
@@ -972,6 +974,7 @@ class ArmadaPower:
 
     def resume(self):
         self.suspended = False
+        self.boost_throttled = False
         self.smoothed_temp = 0.0
         self.invalidate_fan_cache()
         if not self.suspend_save:
@@ -1094,6 +1097,38 @@ class ArmadaPower:
         floor = self.fan_config["charging_pwm"]
         return max(target, floor) if floor and external_power_online() else target
 
+    def update_boost_thermal_guard(self, temp_max):
+        if not temp_max or getattr(self, "suspended", False):
+            return
+        settings = self.profile_settings()
+        if settings["cpu_underclock"] != "none":
+            self.boost_throttled = False
+            return
+        boost_file = self.cpu_boost_file()
+        if not boost_file.exists():
+            return
+        throttled = getattr(self, "boost_throttled", False)
+        if not throttled and temp_max >= 86:
+            write_text(boost_file, "0")
+            for policy in self.cpu_policies:
+                freqs = self.cpu_available_freqs(policy, include_boost=False)
+                if not freqs:
+                    continue
+                target = self.cpu_max_target(settings, self.policy_id(policy), freqs)
+                write_text(policy / "scaling_max_freq", self.choose_at_most(freqs, target))
+            self.boost_throttled = True
+            print(f"armada-powerd: boost throttled at {temp_max}C", file=sys.stderr)
+        elif throttled and temp_max <= 78:
+            write_text(boost_file, "1")
+            for policy in self.cpu_policies:
+                freqs = self.cpu_available_freqs(policy, include_boost=True)
+                if not freqs:
+                    continue
+                target = self.cpu_max_target(settings, self.policy_id(policy), freqs)
+                write_text(policy / "scaling_max_freq", self.choose_at_most(freqs, target))
+            self.boost_throttled = False
+            print(f"armada-powerd: boost restored at {temp_max}C", file=sys.stderr)
+
     def fan_tick(self):
         if not getattr(self, "suspended", False):
             self.perf_tick()
@@ -1115,10 +1150,11 @@ class ArmadaPower:
                 self.last_pwm = clamp(target, 0, self.fan_config["max_pwm"])
             else:
                 temp = self.read_temp()
+                hot = self.read_temp_max()
+                self.update_boost_thermal_guard(hot)
                 if temp:
                     weight = settings["smoothing"]
                     self.smoothed_temp = temp if not self.smoothed_temp else (self.smoothed_temp * weight + temp * (1.0 - weight))
-                    hot = self.read_temp_max()
                     control_temp = max(int(self.smoothed_temp), hot) if hot >= 78 else int(self.smoothed_temp)
                     target = self.target_pwm(control_temp)
                 else:

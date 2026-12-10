@@ -309,6 +309,16 @@ _, _, nondefault_env = fex_result({"fexProfile": "fast"})
 check("non-default FEX profile marks ARMADA_FEX_CUSTOM=1", nondefault_env["ARMADA_FEX_CUSTOM"] == "1")
 _, _, custom_env = fex_result({"fexConfig": {"Multiblock": "1"}})
 check("custom fexConfig override marks ARMADA_FEX_CUSTOM=1", custom_env["ARMADA_FEX_CUSTOM"] == "1")
+os.environ["STEAM_FEX_TSOENABLED"] = "0"
+try:
+    _, steam_tso_cfg, steam_tso_env = fex_result({})
+    check("STEAM_FEX_TSOENABLED honored for default FEX profile",
+          steam_tso_cfg["Config"]["TSOEnabled"] == "0" and steam_tso_env["ARMADA_FEX_CUSTOM"] == "0")
+    _, fast_tso_cfg, _ = fex_result({"fexProfile": "fast"})
+    check("explicit FEX profile beats STEAM_FEX_TSOENABLED",
+          fast_tso_cfg["Config"]["Multiblock"] == "1" and fast_tso_cfg["Config"]["TSOEnabled"] == "1")
+finally:
+    os.environ.pop("STEAM_FEX_TSOENABLED", None)
 check("missing profile uses safety fallback",
       launch.resolve_fex_config({}, profiles)["Multiblock"] == "0")
 check("thunk settings override base FEX config defaults",
@@ -376,8 +386,9 @@ try:
     check("a turnip variant gets its own vkd3d cache directory",
           pathlib.Path(devel_cache).parent == shader_path and pathlib.Path(devel_cache).is_dir())
     turnip_env({"turnipDriver": "stable"})
-    check("the stable driver keeps vkd3d's own cache location",
-          "VKD3D_SHADER_CACHE_PATH" not in os.environ)
+    stable_cache = os.environ.pop("VKD3D_SHADER_CACHE_PATH", "")
+    check("the stable driver sets isolated vkd3d-default cache dir",
+          stable_cache == str(shader_path / "vkd3d-default") and pathlib.Path(stable_cache).is_dir())
     os.environ["VKD3D_SHADER_CACHE_PATH"] = "/custom"
     turnip_env({"turnipDriver": "devel"})
     check("an existing vkd3d cache path wins",
@@ -1041,7 +1052,7 @@ load_limits(env=sm8550_env)
 check("SM8550 eco large caps",
       cpu_caps("eco") == {"policy0": 1420800, "policy3": 1612800, "policy7": 1785600})
 check("SM8550 balanced small caps",
-      cpu_caps("balanced") == {"policy0": 1612800, "policy3": 2419200, "policy7": 1785600})
+      cpu_caps("balanced") == {"policy0": 1612800, "policy3": 2419200, "policy7": 2841600})
 check("SM8550 performance caps are tops",
       cpu_caps("performance") == {"policy0": 1804800, "policy3": 2419200, "policy7": 2841600})
 boost_tree = os.path.join(WORK, "sys-boost")
@@ -1065,6 +1076,18 @@ try:
     power.apply_profile()
     check("performance enables cpufreq boost and unlocks 3187.2 MHz",
           (boost_cpufreq / "boost").read_text().strip() == "1"
+          and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "3187200")
+    power.update_boost_thermal_guard(86)
+    check("boost thermal guard drops boost at 86C",
+          power.boost_throttled
+          and (boost_cpufreq / "boost").read_text().strip() == "0"
+          and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "2956800")
+    power.update_boost_thermal_guard(82)
+    check("boost thermal guard holds hysteresis at 82C", power.boost_throttled)
+    power.update_boost_thermal_guard(78)
+    check("boost thermal guard restores boost at 78C",
+          not power.boost_throttled
+          and (boost_cpufreq / "boost").read_text().strip() == "1"
           and (boost_cpufreq / "policy7/scaling_max_freq").read_text().strip() == "3187200")
     power.profile = "balanced"
     power.apply_profile()
@@ -1867,7 +1890,7 @@ check("plugin resolves SM8250 performance CPU caps to top",
 check("plugin resolves SM8550 eco CPU caps from table",
       policy_caps(factory8550["profiles"]["eco"], (0, 3, 7)) == (1420800, 1612800, 1785600))
 check("plugin resolves SM8550 balanced CPU caps from table",
-      policy_caps(factory8550["profiles"]["balanced"], (0, 3, 7)) == (1612800, 2419200, 1785600))
+      policy_caps(factory8550["profiles"]["balanced"], (0, 3, 7)) == (1612800, 2419200, 2841600))
 check("plugin resolves SM8550 performance CPU caps to top",
       policy_caps(factory8550["profiles"]["performance"], (0, 3, 7)) == (1804800, 2419200, 2841600))
 
