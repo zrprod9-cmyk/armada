@@ -5,15 +5,15 @@ Free FastRPC DMA invoke contexts on system_highpri_wq instead of the
 shared normal-priority system_wq so NPU/CDSP cleanup is not delayed.
 ---
 diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index d7a9e12..e158c4c 100644
+index 25384de..303b492 100644
 --- a/drivers/misc/fastrpc.c
 +++ b/drivers/misc/fastrpc.c
-@@ -2566,7 +2566,7 @@ static int fastrpc_rpmsg_callback(struct rpmsg_device *rpdev, void *data,
- 	 * interrupt context so schedule it through a worker thread to
- 	 * avoid a kernel BUG.
- 	 */
--	schedule_work(&ctx->put_work);
-+	queue_work(system_highpri_wq, &ctx->put_work);
- 
- 	return 0;
+@@ -613,7 +613,7 @@ static void fastrpc_context_put_wq(struct work_struct *work)
+ static void fastrpc_context_schedule_put_work(struct fastrpc_invoke_ctx *ctx)
+ {
+ 	if (!xchg(&ctx->put_work_scheduled, true))
+-		schedule_work(&ctx->put_work);
++		queue_work(system_highpri_wq, &ctx->put_work);
  }
+ 
+ /* References taken for ctx are left intact; ownership just moves between lists. */
